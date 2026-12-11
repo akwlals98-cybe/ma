@@ -694,17 +694,45 @@ class Stage {
     this.env = new T.Group();
     s.add(this.env);
 
+    // SD(큰 머리) 야구 선수 캐릭터용 공통 모양
     this.geo = {
-      body: new T.CapsuleGeometry(0.32, 0.55, 4, 12),
-      head: new T.SphereGeometry(0.27, 16, 12),
-      eye: new T.SphereGeometry(0.05, 8, 6),
+      torso: new T.CapsuleGeometry(0.24, 0.22, 6, 16),
+      belt: new T.CylinderGeometry(0.245, 0.245, 0.06, 16),
+      placket: new T.BoxGeometry(0.03, 0.3, 0.02),
+      leg: new T.CapsuleGeometry(0.09, 0.16, 4, 10),
+      sock: new T.CylinderGeometry(0.082, 0.075, 0.11, 10),
+      shoe: new T.BoxGeometry(0.17, 0.09, 0.28),
+      sleeve: new T.CapsuleGeometry(0.075, 0.12, 4, 8),
+      forearm: new T.CapsuleGeometry(0.06, 0.1, 4, 8),
+      hand: new T.SphereGeometry(0.075, 10, 8),
+      glove: new T.SphereGeometry(0.13, 12, 10),
+      head: new T.SphereGeometry(0.4, 28, 22),
+      cap: new T.SphereGeometry(0.418, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.43),
+      brim: new T.CylinderGeometry(0.25, 0.25, 0.03, 24),
+      capBtn: new T.SphereGeometry(0.045, 8, 6),
+      hair: new T.SphereGeometry(0.412, 24, 10, Math.PI * 0.95, Math.PI * 1.1, Math.PI * 0.38, Math.PI * 0.3),
+      eye: new T.SphereGeometry(0.058, 12, 10),
+      shine: new T.SphereGeometry(0.02, 6, 5),
+      brow: new T.BoxGeometry(0.11, 0.024, 0.02),
+      cheek: new T.CircleGeometry(0.055, 16),
+      mouth: new T.TorusGeometry(0.06, 0.014, 6, 14, Math.PI),
+      ear: new T.SphereGeometry(0.075, 10, 8),
+      number: new T.PlaneGeometry(0.32, 0.3),
       ring: new T.RingGeometry(0.55, 0.75, 32),
       ball: new T.SphereGeometry(0.28, 18, 14),
       baton: new T.CylinderGeometry(0.07, 0.07, 0.5, 10)
     };
     this.mat = {
       skin: new T.MeshStandardMaterial({ color: '#f6d2b0', roughness: 0.8 }),
-      eye: new T.MeshBasicMaterial({ color: '#222' }),
+      eye: new T.MeshBasicMaterial({ color: '#1f2937' }),
+      white: new T.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.7 }),
+      shine: new T.MeshBasicMaterial({ color: '#ffffff' }),
+      dark: new T.MeshStandardMaterial({ color: '#1e293b', roughness: 0.6 }),
+      shoe: new T.MeshStandardMaterial({ color: '#111827', roughness: 0.4 }),
+      glove: new T.MeshStandardMaterial({ color: '#9a5b2b', roughness: 0.7 }),
+      hair: new T.MeshStandardMaterial({ color: '#3b2417', roughness: 0.9 }),
+      cheek: new T.MeshBasicMaterial({ color: '#fb7185', transparent: true, opacity: 0.45 }),
+      mouth: new T.MeshBasicMaterial({ color: '#7f1d1d' }),
       ring: new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9, side: T.DoubleSide }),
       ball: new T.MeshStandardMaterial({ color: '#ff7a1a', roughness: 0.5 }),
       baton: new T.MeshStandardMaterial({ color: '#ffd400', emissive: '#7a5a00', roughness: 0.3 })
@@ -778,24 +806,87 @@ class Stage {
     return sp;
   }
 
-  makeAvatar(color, name) {
+  numberTexture(num) {
     const T = this.T;
+    const c = document.createElement('canvas');
+    c.width = 128; c.height = 120;
+    const ctx = c.getContext('2d');
+    ctx.font = '900 92px Pretendard, "Arial Black", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 10; ctx.strokeStyle = 'rgba(15,23,42,.85)';
+    ctx.strokeText(String(num), 64, 64);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(String(num), 64, 64);
+    const tex = new T.CanvasTexture(c);
+    tex.colorSpace = T.SRGBColorSpace;
+    return tex;
+  }
+
+  // 큰 머리 SD 야구 선수: 모자·유니폼·등번호·글러브, 팔다리가 따로 움직임
+  makeAvatar(color, name, num) {
+    const T = this.T, G = this.geo, M = this.mat;
     const g = new T.Group();
-    const mat = new T.MeshStandardMaterial({ color, roughness: 0.55 });
+    const team = new T.MeshStandardMaterial({ color, roughness: 0.55 });
+    const mesh = (geo, mat, x, y, z, shadow) => { const m = new T.Mesh(geo, mat); m.position.set(x, y, z); if (shadow) m.castShadow = true; return m; };
     const inner = new T.Group();
-    const body = new T.Mesh(this.geo.body, mat); body.position.y = 0.75; body.castShadow = true;
-    const head = new T.Mesh(this.geo.head, this.mat.skin); head.position.y = 1.42; head.castShadow = true;
-    const e1 = new T.Mesh(this.geo.eye, this.mat.eye); e1.position.set(-0.1, 1.46, 0.24);
-    const e2 = new T.Mesh(this.geo.eye, this.mat.eye); e2.position.set(0.1, 1.46, 0.24);
-    inner.add(body, head, e1, e2);
     g.add(inner);
+
+    // 다리 (엉덩이 관절 기준으로 회전)
+    const legs = [-1, 1].map(side => {
+      const hip = new T.Group();
+      hip.position.set(side * 0.12, 0.46, 0);
+      hip.add(mesh(G.leg, M.white, 0, -0.16, 0, true));
+      hip.add(mesh(G.sock, team, 0, -0.33, 0));
+      hip.add(mesh(G.shoe, M.shoe, 0, -0.41, 0.05, true));
+      inner.add(hip);
+      return hip;
+    });
+    // 몸통 (팀 색 유니폼 + 흰 단추줄 + 벨트)
+    inner.add(mesh(G.torso, team, 0, 0.74, 0, true));
+    inner.add(mesh(G.placket, M.white, 0, 0.76, 0.235));
+    inner.add(mesh(G.belt, M.dark, 0, 0.53, 0));
+    // 등번호
+    const numMat = new T.MeshBasicMaterial({ map: this.numberTexture(num || 0), transparent: true });
+    const back = new T.Mesh(G.number, numMat);
+    back.position.set(0, 0.76, -0.245); back.rotation.y = Math.PI;
+    inner.add(back);
+    // 팔 (어깨 관절 기준으로 회전), 왼손에는 글러브
+    const arms = [-1, 1].map(side => {
+      const sh = new T.Group();
+      sh.position.set(side * 0.3, 0.9, 0);
+      sh.rotation.z = side * 0.18;
+      sh.add(mesh(G.sleeve, team, 0, -0.09, 0, true));
+      sh.add(mesh(G.forearm, M.skin, 0, -0.24, 0));
+      sh.add(side < 0 ? mesh(G.glove, M.glove, 0, -0.36, 0.02, true) : mesh(G.hand, M.skin, 0, -0.35, 0));
+      inner.add(sh);
+      return sh;
+    });
+    // 머리 + 얼굴
+    const head = new T.Group();
+    head.position.y = 1.33;
+    head.add(mesh(G.head, M.skin, 0, 0, 0, true));
+    for (const side of [-1, 1]) {
+      const eye = mesh(G.eye, M.eye, side * 0.135, -0.03, 0.36); eye.scale.set(0.9, 1.25, 0.6); head.add(eye);
+      head.add(mesh(G.shine, M.shine, side * 0.135 + 0.018, 0.005, 0.395));
+      const brow = mesh(G.brow, M.dark, side * 0.135, 0.075, 0.37); brow.rotation.z = side * -0.12; head.add(brow);
+      const ck = mesh(G.cheek, M.cheek, side * 0.22, -0.12, 0.325); ck.rotation.y = side * 0.55; head.add(ck);
+      head.add(mesh(G.ear, M.skin, side * 0.39, -0.03, 0));
+    }
+    const mouth = mesh(G.mouth, M.mouth, 0, -0.15, 0.365); mouth.rotation.z = Math.PI; head.add(mouth);
+    // 모자 (팀 색) + 챙 + 꼭지 단추
+    const cap = mesh(G.cap, team, 0, 0.02, 0, true); cap.rotation.x = -0.12; head.add(cap);
+    const brim = mesh(G.brim, team, 0, 0.12, 0.34); brim.rotation.x = 0.28; brim.scale.set(1.05, 1.4, 1.05); head.add(brim);
+    head.add(mesh(G.hair, M.hair, 0, 0, 0)); // 모자 아래 뒷머리
+    head.add(mesh(G.capBtn, M.white, 0, 0.425, -0.05));
+    inner.add(head);
+
     const ring = new T.Mesh(this.geo.ring, this.mat.ring);
     ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05; ring.visible = false;
     g.add(ring);
     const label = this.textSprite(name, { size: 44, scale: 0.5 });
-    label.position.y = 2.05;
+    label.position.y = 2.1;
     g.add(label);
-    g.userData = { inner, mat, label, ring, name, phase: Math.random() * 6, tx: 0, tz: 0, face: 0, init: false, moving: false };
+    g.userData = { inner, mat: team, label, ring, name, legs, arms, head, phase: Math.random() * 6, face: 0, init: false };
     this.scene.add(g);
     return g;
   }
@@ -806,7 +897,7 @@ class Stage {
     }
     for (const p of players.values()) {
       let av = this.avatars.get(p.id);
-      if (!av) { av = this.makeAvatar(colorOf(p.id), p.name); this.avatars.set(p.id, av); }
+      if (!av) { av = this.makeAvatar(colorOf(p.id), p.name, p.num); this.avatars.set(p.id, av); }
       av.userData.mat.color.set(colorOf(p.id));
       av.userData.label.material.opacity = p.bot || p.connected ? 1 : 0.35;
     }
@@ -909,7 +1000,7 @@ class Stage {
     fin.position.set(L / 2, 3.2, -W / 2 - 0.5);
     this.env.add(fin);
     for (const sx of [-1, 1]) this.box(0.3, 3, 0.3, '#e5e7eb', L / 2, 1.5, sx * (W / 2 + 0.3), { cast: true });
-    this.sCamX = -L / 2 + 8;
+    this.sCamX = -L / 2 + 1;
   }
 
   buildDodge(sim) {
@@ -973,8 +1064,12 @@ class Stage {
 
     if (this.mode === 'lobby') {
       this.orbit += dt * 0.12;
-      this.setCam(Math.sin(this.orbit) * 26, 15, Math.cos(this.orbit) * 26, 0, 1, 0);
       const n = ids.length;
+      // 인원이 적으면 가까이, 많으면 멀리서 (캐릭터가 잘 보이게)
+      const maxRad = n <= 12 ? 4 : n <= 28 ? 7.6 : 11.2;
+      const cd = 7 + maxRad * 1.35;
+      if (this.camOverride) this.setCam(...this.camOverride);
+      else this.setCam(Math.sin(this.orbit) * cd, 3 + maxRad * 0.55, Math.cos(this.orbit) * cd, 0, 0.9, 0);
       ids.forEach((id, i) => {
         const ring = i < 12 ? 0 : i < 28 ? 1 : 2;
         const startIdx = ring === 0 ? 0 : ring === 1 ? 12 : 28;
@@ -1017,16 +1112,16 @@ class Stage {
       // 카메라는 선두 무리를 따라감
       const ps = [...sim.r.values()].map(q => q.pos).sort((a, b) => b - a);
       const lead = ps.length ? ps[Math.min(2, ps.length - 1)] : 0;
-      const goal = clamp(this.sX(lead) - 6, -sim.LEN / 2 + 8, sim.LEN / 2 - 10);
+      const goal = clamp(this.sX(lead) + 2, -sim.LEN / 2 + 1, sim.LEN / 2 - 4);
       this.sCamX += (goal - this.sCamX) * Math.min(1, dt * 1.5);
-      const dist = 14 + W * 0.55;
-      this.setCam(this.sCamX - 4, dist * 0.62, dist, this.sCamX + 4, 0, 0);
+      const dist = 12 + W * 0.5;
+      this.setCam(this.sCamX - 3, dist * 0.85, dist * 0.8, this.sCamX + 1, 0, 0);
       for (const q of sim.r.values()) {
         const done = !!q.fin;
         targets.set(q.id, { x: this.sX(q.pos) + (done ? 2 + (q.rank % 3) : 0), z: this.sLaneZ(q.lane), face: Math.PI / 2, run: done ? 0 : q.vel, y: 0, label: true, hop: done && q.rank <= 3 });
       }
     } else if (this.mode === 'dodge' && sim) {
-      this.setCam(0, 22, 18, 0, 0, 1);
+      this.setCam(0, 17.5, 23, 0, 0, 0.3); // 조금 낮은 각도로 캐릭터 얼굴이 보이게
       for (const q of sim.p.values()) {
         targets.set(q.id, { x: q.x, z: q.z, face: q.face, run: Math.hypot(q.vx, q.vz), y: 0, catching: q.catchT > 0, out: q.status === 'out', hop: sim.phase === 'done' && q.team === sim.winner });
       }
@@ -1062,8 +1157,35 @@ class Stage {
       const run = tg.run || 0;
       u.phase += dt * (run > 0.5 ? 6 + run * 1.2 : 3);
       let bob = 0, lean = 0;
-      if (run > 0.5) { bob = Math.abs(Math.sin(u.phase)) * 0.22; lean = Math.min(0.35, run * 0.04); }
-      else if (tg.hop) bob = Math.max(0, Math.sin(u.phase * 1.4)) * 0.35;
+      const [lL, lR] = u.legs, [aL, aR] = u.arms;
+      if (run > 0.5) {
+        // 달리기: 다리와 팔을 엇갈려 흔들기
+        const amp = Math.min(1, run / 5);
+        const sw = Math.sin(u.phase) * 0.95 * amp;
+        lL.rotation.x = sw; lR.rotation.x = -sw;
+        aL.rotation.x = -sw * 1.1; aR.rotation.x = sw * 1.1;
+        aL.rotation.z = -0.18; aR.rotation.z = 0.18;
+        bob = Math.abs(Math.sin(u.phase)) * 0.16 * amp;
+        lean = Math.min(0.3, run * 0.035);
+        u.head.rotation.x = -lean * 0.5;
+      } else if (tg.hop) {
+        // 신나서 두 팔 번쩍 들고 깡충깡충
+        bob = Math.max(0, Math.sin(u.phase * 1.4)) * 0.35;
+        lL.rotation.x = lR.rotation.x = 0;
+        const wave = Math.sin(u.phase * 2.8) * 0.25;
+        aL.rotation.x = aR.rotation.x = -2.7;
+        aL.rotation.z = -0.35 + wave; aR.rotation.z = 0.35 - wave;
+        u.head.rotation.x = 0;
+      } else {
+        // 가만히 서서 숨쉬기
+        const br = Math.sin(u.phase * 0.8);
+        lL.rotation.x *= 0.8; lR.rotation.x *= 0.8;
+        aL.rotation.x = br * 0.05; aR.rotation.x = -br * 0.05;
+        aL.rotation.z = -0.18 - br * 0.03; aR.rotation.z = 0.18 + br * 0.03;
+        bob = br * 0.012;
+        u.head.rotation.x = 0;
+        u.head.rotation.z = Math.sin(u.phase * 0.5) * 0.05;
+      }
       u.inner.position.y = bob;
       u.inner.rotation.x = lean;
       u.ring.visible = !!tg.catching;
@@ -1272,11 +1394,12 @@ async function startHost() {
   }
   await libs;
   wakeLock();
+  window.__pe = { get stage() { return stage; } }; // 점검용
 
   const players = new Map(); // id -> {id,name,bot,conn,connected}
   const kicked = new Set();
   let sim = null, mode = 'relay', teamCount = 4, code = '';
-  let botN = 0, lastPush = 0, overShown = false, goFlash = 0;
+  let botN = 0, numCounter = 0, lastPush = 0, overShown = false, goFlash = 0;
 
   const RULES = {
     relay: '왕복 이어달리기! 내 차례가 되면 폰이 진동해요. <b>왼발·오른발 버튼을 양손으로 빠르게</b> 두드리거나 <b>폰을 꼭 쥐고 제자리 뛰기</b>를 하면 빨리 달려요. 차례가 아닌 친구는 <b>응원</b>하면 우리 팀이 조금 빨라져요!',
@@ -1319,7 +1442,7 @@ async function startHost() {
     for (const x of $('#teamSeg').querySelectorAll('button')) x.classList.toggle('on', x === b);
   });
   setMode('relay');
-  $('#addBots').onclick = () => { for (let i = 0; i < 5; i++) { botN++; players.set('bot' + botN, { id: 'bot' + botN, name: '봇' + botN, bot: true }); } refreshLobby(); };
+  $('#addBots').onclick = () => { for (let i = 0; i < 5; i++) { botN++; players.set('bot' + botN, { id: 'bot' + botN, name: '봇' + botN, bot: true, num: ++numCounter }); } refreshLobby(); };
   $('#clearBots').onclick = () => { for (const p of [...players.values()]) if (p.bot) players.delete(p.id); refreshLobby(); };
   $('#startBtn').onclick = () => startGame(mode);
   $('#toLobby').onclick = () => { if (!sim || sim.phase === 'done' || confirm('경기를 그만두고 로비로 갈까요?')) toLobby(); };
@@ -1451,7 +1574,7 @@ async function startHost() {
         let name = cleanName(d.name), base = name, k = 2;
         const names = new Set([...players.values()].map(x => x.name));
         while (names.has(name)) name = base.slice(0, 6) + k++;
-        p = { id: cid, name, bot: false };
+        p = { id: cid, name, bot: false, num: ++numCounter };
         players.set(cid, p);
         sfx.join();
       }
