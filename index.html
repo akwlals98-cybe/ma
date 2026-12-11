@@ -1533,6 +1533,14 @@ function startController(code) {
     if (conn) { const old = conn; conn = null; try { old.close(); } catch (e) { } }
     const c = peer.connect(PREFIX + code, { serialization: 'json', reliable: true });
     conn = c;
+    // 진단: 연결 단계 표시
+    const t0 = performance.now();
+    const diag = setInterval(() => {
+      if (c !== conn || c.open) { clearInterval(diag); return; }
+      const pc = c.peerConnection;
+      const st = pc ? `${pc.iceGatheringState}/${pc.iceConnectionState}/${pc.connectionState}` : '없음';
+      setNet(`⏳ 선생님 화면 찾는 중… ${Math.round((performance.now() - t0) / 1000)}초 [${st}]`);
+    }, 1000);
     c.on('open', () => {
       if (c !== conn) return;
       clearTimeout(dialTimer);
