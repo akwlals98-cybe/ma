@@ -91,7 +91,11 @@ button{font:inherit;cursor:pointer;border:0;color:inherit}
 .btns{display:flex;gap:12px;margin-top:10px}
 
 /* ===== 학생 폰 ===== */
-.ctl{height:100%;--tc:#6366f1;touch-action:none;user-select:none;-webkit-user-select:none}
+.ctl{height:100%;height:100dvh;--tc:#6366f1;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.ctl *{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.ctl button{touch-action:manipulation}
+.ctl.flash .view{animation:flash .5s 3}
+@keyframes flash{50%{background:var(--tc)}}
 .view{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:20px;text-align:center;background:radial-gradient(circle at 50% 0%,color-mix(in srgb,var(--tc) 45%,#0f172a),#0f172a 70%)}
 .view h1{font-size:30px;font-weight:900}
 .badge{background:#16a34a;padding:6px 14px;border-radius:999px;font-weight:800}
@@ -99,10 +103,12 @@ button{font:inherit;cursor:pointer;border:0;color:inherit}
 .teamTag{background:var(--tc);padding:6px 16px;border-radius:999px;font-weight:800;font-size:15px}
 .stTitle{font-size:34px!important;line-height:1.25}
 .stSub{color:#cbd5e1;font-size:17px}
-.feet{display:flex;gap:12px;width:100%;flex:1;max-height:46vh;opacity:.45;pointer-events:none}
+.feet{display:flex;gap:12px;width:100%;flex:1;max-height:46vh;opacity:.4}
 .feet.active{opacity:1;pointer-events:auto}
 .foot{flex:1;border-radius:24px;background:var(--tc);font-size:24px;font-weight:900;box-shadow:0 8px 0 rgba(0,0,0,.35)}
-.foot:active{transform:translateY(6px);box-shadow:0 2px 0 rgba(0,0,0,.35)}
+.foot:active,.foot.pop{transform:translateY(6px);box-shadow:0 2px 0 rgba(0,0,0,.35)}
+.foot.pop{animation:footpop .12s}
+@keyframes footpop{50%{filter:brightness(1.4)}}
 .view.go{animation:pulse .6s infinite alternate}
 @keyframes pulse{to{background-color:color-mix(in srgb,var(--tc) 30%,#0f172a)}}
 .cheerBtn{width:100%;max-width:340px;padding:28px;border-radius:28px;background:linear-gradient(135deg,#fde047,#f59e0b);color:#422006;font-size:30px;font-weight:900;box-shadow:0 8px 0 #92400e}
@@ -124,6 +130,7 @@ button{font:inherit;cursor:pointer;border:0;color:inherit}
 .act{flex:1;border-radius:22px;font-size:26px;font-weight:900;background:#334155;box-shadow:0 6px 0 rgba(0,0,0,.35)}
 .act:active{transform:translateY(4px);box-shadow:0 2px 0 rgba(0,0,0,.35)}
 .act.throw{color:#94a3b8}
+.act.pop{animation:pop .2s}
 .act.throw.ready{background:linear-gradient(135deg,#f97316,#ef4444);color:#fff;animation:pop .5s infinite}
 .act.catch{background:linear-gradient(135deg,#38bdf8,#2563eb)}
 .act.catch.cool{opacity:.35}
@@ -963,6 +970,13 @@ function cleanName(s) {
 }
 function baseURL() { return location.href.split('#')[0].split('?')[0]; }
 async function wakeLock() { try { await navigator.wakeLock?.request('screen'); } catch (e) { /* 지원 안 함 */ } }
+const HAS_TOUCH = 'ontouchstart' in window;
+// 아이폰은 pointer 이벤트로 빠르게 연타하면 일부 터치를 '두 번 탭 확대'로 먹어버려서, 터치 기기에서는 touchstart를 직접 사용
+function onTap(el, fn) {
+  if (HAS_TOUCH) el.addEventListener('touchstart', e => { e.preventDefault(); fn(e); }, { passive: false });
+  else el.addEventListener('pointerdown', e => { e.preventDefault(); fn(e); });
+  return el;
+}
 function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
 
 /* ---------- 효과음 (교실 화면) ---------- */
@@ -1402,8 +1416,10 @@ function startController(code) {
   if (!cid) { cid = 'c' + randCode(10).toLowerCase() + Date.now().toString(36); store('pe3d-cid', cid); }
   let name = store('pe3d-name') || '';
   let peer = null, conn = null, kickedOut = false, dialTimer = null, curG = null, last = {};
-  let shakeOn = false, lastShake = 0, lastFoot = null;
+  let shakeOn = false, lastShake = 0;
 
+  document.addEventListener('gesturestart', e => e.preventDefault());
+  document.addEventListener('dblclick', e => e.preventDefault());
   app.innerHTML = '';
   const root = h('div', { class: 'ctl' });
   app.append(root);
@@ -1481,6 +1497,8 @@ function startController(code) {
     if (d.t === 'full') { kickedOut = true; showMsg('방이 꽉 찼어요', '최대 40명까지 들어올 수 있어요'); return; }
     if (d.t === 'st') render(d.s || {});
   }
+  // 아이폰은 진동이 안 돼서 화면 번쩍임으로 차례를 알려줌
+  function flash() { root.classList.remove('flash'); void root.offsetWidth; root.classList.add('flash'); }
   function buzz(p) { try { navigator.vibrate?.(p); } catch (e) { } }
 
   /* 화면 그리기 */
@@ -1501,7 +1519,7 @@ function startController(code) {
         h('div', { class: 'badge', text: '✅ 참가 완료!' }),
         h('h1', { id: 'myName' }),
         h('p', { class: 'muted', text: '교실 화면에서 내 캐릭터를 찾아보세요. 선생님이 곧 경기를 시작해요!' }),
-        h('button', { class: 'big', text: '👋 손 흔들기', onpointerdown: () => { send({ t: 'cheer' }); buzz(30); } }));
+        onTap(h('button', { class: 'big', text: '👋 손 흔들기' }), () => { send({ t: 'cheer' }); buzz(30); }));
     } else if (g === 'relay') buildRelay();
     else if (g === 'dodge') buildDodge();
   }
@@ -1515,18 +1533,22 @@ function startController(code) {
     R.title = h('h1', { class: 'stTitle' });
     R.sub = h('p', { class: 'stSub' });
     R.feet = h('div', { class: 'feet' },
-      h('button', { class: 'foot', text: '🦶 왼발', onpointerdown: e => { e.preventDefault(); foot('L'); } }),
-      h('button', { class: 'foot', text: '오른발 🦶', onpointerdown: e => { e.preventDefault(); foot('R'); } }));
+      onTap(h('button', { class: 'foot', text: '🦶 왼발' }), e => foot(e.currentTarget)),
+      onTap(h('button', { class: 'foot', text: '오른발 🦶' }), e => foot(e.currentTarget)));
     R.shake = h('button', { class: 'sm ghost', text: '📳 흔들어서 달리기 켜기', onclick: toggleShake });
-    R.cheer = h('button', { class: 'cheerBtn', text: '📣 응원하기!', onpointerdown: e => { e.preventDefault(); send({ t: 'cheer' }); buzz(20); e.currentTarget.classList.remove('pop'); void e.currentTarget.offsetWidth; e.currentTarget.classList.add('pop'); } });
+    R.cheer = onTap(h('button', { class: 'cheerBtn', text: '📣 응원하기!' }), () => { send({ t: 'cheer' }); buzz(20); popAnim(R.cheer); });
     view.append(R.team, R.title, R.sub, R.feet, R.cheer, R.shake);
   }
   function step() { send({ t: 'step' }); buzz(15); }
-  function foot(f) {
-    if (last.role !== 'running' || last.sub !== 'race') return;
-    if (f === lastFoot) return; // 번갈아 눌러야 해요
-    lastFoot = f;
-    step();
+  function popAnim(el) { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
+  function foot(btn) {
+    if (last.role !== 'running' || last.sub !== 'race') {
+      // 내 차례가 아닐 때 누르면 안내만 보여줌
+      R.sub.textContent = last.role === 'running' ? '출발 신호를 기다려요!' : '아직 내 차례가 아니에요. 응원해 주세요!';
+      return;
+    }
+    popAnim(btn);
+    step(); // 누를 때마다 한 걸음 (번갈아 누르지 않아도 인정)
   }
   async function toggleShake() {
     if (shakeOn) { shakeOn = false; R.shake.textContent = '📳 흔들어서 달리기 켜기'; return; }
@@ -1558,20 +1580,20 @@ function startController(code) {
     else if (s.sub === 'done') { title = `${s.tn} ${s.rank}등! ${['🥇', '🥈', '🥉', '👏'][s.rank - 1] || '👏'}`; sub = '모두 수고했어요!'; cheer = false; }
     else if (s.role === 'running') {
       if (s.sub === 'countdown') { title = '첫 주자! 준비…'; sub = '출발 신호가 나면 달려요'; }
-      else { title = '달려!!! 🏃‍♂️💨'; sub = shakeOn ? '폰을 꼭 쥐고 제자리에서 뛰어요!' : '왼발·오른발을 번갈아 빠르게!'; running = true; }
+      else { title = '달려!!! 🏃‍♂️💨'; sub = shakeOn ? '폰을 꼭 쥐고 제자리에서 뛰어요!' : '두 버튼을 양손으로 빠르게 두드려요!'; running = true; }
       cheer = false;
-    } else if (s.role === 'next') { title = '다음이 내 차례! ⚡'; sub = '버튼 위에 손가락을 올려 두세요'; }
+    } else if (s.role === 'next') { title = '다음이 내 차례! ⚡'; sub = '양손 엄지를 버튼 위에 올려 두세요'; }
     else if (s.role === 'waiting') { title = `${s.wait}명 뒤에 내 차례`; sub = '그동안 우리 팀을 응원해요!'; }
     else { title = '완주! 👏'; sub = '이제 우리 팀을 응원해요!'; }
     R.title.textContent = title;
     R.sub.textContent = sub;
-    R.feet.classList.toggle('hidden', !(s.role === 'running' || s.role === 'next') || s.sub === 'done' || !!s.spectator);
+    R.feet.classList.toggle('hidden', s.sub === 'done' || !!s.spectator);
     R.feet.classList.toggle('active', running);
     R.cheer.classList.toggle('hidden', !cheer);
     R.shake.classList.toggle('hidden', !!s.spectator || s.sub === 'done');
     view.classList.toggle('go', running);
-    if (s.role === 'running' && s.sub === 'race' && (prevRole !== 'running' || last.sub !== 'race')) { buzz([300, 100, 300]); lastFoot = null; }
-    if (s.role === 'next' && prevRole !== 'next') buzz(120);
+    if (s.role === 'running' && s.sub === 'race' && (prevRole !== 'running' || last.sub !== 'race')) { buzz([300, 100, 300]); flash(); }
+    if (s.role === 'next' && prevRole !== 'next') { buzz(120); flash(); }
   }
 
   /* 피구 */
@@ -1595,45 +1617,72 @@ function startController(code) {
     view.append(D.top, h('div', { class: 'dMain' }, pad, acts), D.result);
     D.throwB = throwB; D.catchB = catchB;
 
-    let jp = null, ox = 0, oy = 0, jx = 0, jy = 0;
-    const R0 = 55;
-    pad.addEventListener('pointerdown', e => {
-      e.preventDefault();
-      jp = e.pointerId;
-      try { pad.setPointerCapture(jp); } catch (er) { }
+    let jp = null, ox = 0, oy = 0, jx = 0, jy = 0, lastSend = 0;
+    const R0 = 45;
+    const sendIn = force => {
+      const now = performance.now();
+      if (!force && now - lastSend < 50) return;
+      lastSend = now;
+      send({ t: 'in', x: Math.round(jx * 100) / 100, y: Math.round(jy * 100) / 100 });
+    };
+    const start = (x, y) => {
       const r = pad.getBoundingClientRect();
-      ox = e.clientX; oy = e.clientY;
+      ox = x; oy = y;
       base.style.left = (ox - r.left) + 'px'; base.style.top = (oy - r.top) + 'px';
       base.classList.add('on');
-      move(e);
-    });
-    const move = e => {
-      if (e.pointerId !== jp) return;
-      let dx = (e.clientX - ox) / R0, dy = (e.clientY - oy) / R0;
+      moveTo(x, y);
+    };
+    const moveTo = (x, y) => {
+      let dx = (x - ox) / R0, dy = (y - oy) / R0;
       const m = Math.hypot(dx, dy);
       if (m > 1) { dx /= m; dy /= m; }
-      jx = dx; jy = dy;
       knob.style.transform = `translate(${dx * R0}px, ${dy * R0}px)`;
+      if (m < 0.15) { dx = 0; dy = 0; } // 살짝 닿은 건 무시
+      jx = dx; jy = dy;
+      sendIn(false);
     };
-    const up = e => {
-      if (e.pointerId !== jp) return;
+    const release = () => {
       jp = null; jx = 0; jy = 0;
       knob.style.transform = '';
       base.classList.remove('on');
-      send({ t: 'in', x: 0, y: 0 });
-      setTimeout(() => { if (jp === null) send({ t: 'in', x: 0, y: 0 }); }, 150);
+      sendIn(true);
+      setTimeout(() => { if (jp === null) sendIn(true); }, 150);
     };
-    pad.addEventListener('pointermove', move);
-    pad.addEventListener('pointerup', up);
-    pad.addEventListener('pointercancel', up);
+    if (HAS_TOUCH) {
+      // 아이폰: 손가락 번호(identifier)로 직접 추적해야 끌기가 끊기지 않음
+      pad.addEventListener('touchstart', e => {
+        e.preventDefault();
+        if (jp !== null) return;
+        const t = e.changedTouches[0];
+        jp = t.identifier;
+        start(t.clientX, t.clientY);
+      }, { passive: false });
+      pad.addEventListener('touchmove', e => {
+        e.preventDefault();
+        for (const t of e.changedTouches) if (t.identifier === jp) moveTo(t.clientX, t.clientY);
+      }, { passive: false });
+      const end = e => { for (const t of e.changedTouches) if (t.identifier === jp) release(); };
+      pad.addEventListener('touchend', end);
+      pad.addEventListener('touchcancel', end);
+    } else {
+      pad.addEventListener('pointerdown', e => {
+        e.preventDefault();
+        jp = e.pointerId;
+        try { pad.setPointerCapture(jp); } catch (er) { }
+        start(e.clientX, e.clientY);
+      });
+      pad.addEventListener('pointermove', e => { if (e.pointerId === jp) moveTo(e.clientX, e.clientY); });
+      const up = e => { if (e.pointerId === jp) release(); };
+      pad.addEventListener('pointerup', up);
+      pad.addEventListener('pointercancel', up);
+    }
     D.iv = setInterval(() => {
       if (curG !== 'dodge') { clearInterval(D.iv); return; }
-      if (jp !== null) send({ t: 'in', x: Math.round(jx * 100) / 100, y: Math.round(jy * 100) / 100 });
-    }, 60);
-    throwB.addEventListener('pointerdown', e => { e.preventDefault(); send({ t: 'throw' }); });
+      if (jp !== null) sendIn(true);
+    }, 100);
+    onTap(throwB, () => { send({ t: 'throw' }); popAnim(throwB); });
     let cd = 0;
-    catchB.addEventListener('pointerdown', e => {
-      e.preventDefault();
+    onTap(catchB, () => {
       const now = performance.now();
       if (now < cd) return;
       cd = now + 1300;
