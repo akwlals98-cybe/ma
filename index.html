@@ -257,6 +257,13 @@ button{font:inherit;cursor:pointer;border:0;color:inherit}
 .ctl.hasPv .pthrow{min-height:80px}
 .ctl.hasPv .dTop{padding:6px 10px}
 .ctl.hasPv .dResult{inset:auto 16px 20%}
+
+#ver{position:fixed;left:6px;bottom:4px;font-size:10px;color:rgba(148,163,184,.55);z-index:20;pointer-events:none}
+#newVer{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:60;background:#f97316;color:#fff;font-weight:900;font-size:16px;padding:10px 18px;border-radius:999px;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+
+.pvMsg{position:absolute;left:10px;right:10px;bottom:10px;background:rgba(15,23,42,.85);border-radius:10px;padding:8px 10px;font-size:13px;font-weight:700;color:#fde047;text-align:center}
+#pv{position:fixed}
+#dbg{position:fixed;left:0;right:0;bottom:0;background:#000;color:#0f0;font:12px monospace;z-index:99;padding:4px}
 </style>
 </head>
 <body>
@@ -2166,6 +2173,30 @@ function lookSVG(lk) {
 </svg>`;
 }
 
+/* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
+const BUILD = '1211-2350';
+const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
+document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
+if (document.body) document.body.append(verBox);
+let newVerShown = false;
+async function checkVersion() {
+  try {
+    const r = await fetch(baseURL().replace(/index\.html$/, '') + 'version.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) return;
+    const v = (await r.json()).build;
+    if (!v || v === BUILD || newVerShown) return;
+    // 학생 폰이 로비(또는 참가 전)면 조용히 새로고침
+    if (window.__isPhone && (!window.__curG || window.__curG === 'lobby')) { location.reload(); return; }
+    newVerShown = true;
+    const b = document.createElement('button');
+    b.id = 'newVer'; b.textContent = '🔄 새 버전이 있어요! 눌러서 새로고침';
+    b.onclick = () => location.reload();
+    document.body.append(b);
+  } catch (e) { }
+}
+setInterval(checkVersion, 60000);
+setTimeout(checkVersion, 5000);
+
 /* ---------- 효과음 (교실 화면) ---------- */
 const sfx = {
   ctx: null,
@@ -2994,6 +3025,7 @@ async function startHost() {
    학생 폰 (컨트롤러)
    ===================================================================== */
 function startController(code) {
+  window.__isPhone = true;
   code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
   let cid = store('pe3d-cid');
   if (!cid) { cid = 'c' + randCode(10).toLowerCase() + Date.now().toString(36); store('pe3d-cid', cid); }
@@ -3183,12 +3215,25 @@ function startController(code) {
   function buzz(p) { try { navigator.vibrate?.(p); } catch (e) { } }
 
   /* 화면 그리기 */
+  const DEBUG = /[?&]debug/.test(location.search);
+  const dbg = h('div', { id: 'dbg' });
+  if (DEBUG) document.body.append(dbg);
   /* 폰 위쪽 경기 화면 (가벼운 3D) */
   const pv = {
     el: null, stage: null, loading: false, on: store('pe3d-pv') !== 'off', snap: null, roster: null, raf: 0, active: false, failed: false,
+    lastAt: 0,
     ensureEl() {
       if (this.el) return;
       this.el = h('div', { id: 'pv' });
+      this.msg = h('div', { class: 'pvMsg hidden' });
+      this.el.append(this.msg);
+      // 경기 중인데 장면이 안 오면 안내 (교실 화면이 예전 버전일 때 등)
+      setInterval(() => {
+        const waiting = this.active && this.on && performance.now() - this.lastAt > 5000;
+        this.msg.classList.toggle('hidden', !waiting);
+        this.msg.textContent = '교실 화면의 장면을 기다리는 중… 계속 이러면 교실 화면을 새로고침해 주세요';
+        if (DEBUG) dbg.textContent = `view ${this.snap ? this.snap.m : '-'} a=${this.snap && this.snap.a ? this.snap.a.length : 0} age=${((performance.now() - this.lastAt) / 1000).toFixed(1)}s stage=${!!this.stage} failed=${this.failed}`;
+      }, 1000);
       this.btn = h('button', { class: 'pvBtn', text: '📺 화면 끄기', onclick: () => this.toggle() });
       this.openBtn = h('button', { class: 'pvOpen hidden', text: '📺 경기 화면 보기', onclick: () => this.toggle() });
       document.body.append(this.el, this.btn, this.openBtn);
@@ -3230,7 +3275,7 @@ function startController(code) {
       this.raf = requestAnimationFrame(step);
     },
     onView(v) {
-      this.snap = v;
+      this.snap = v; this.lastAt = performance.now();
       if (!this.stage) return;
       this.stage.setPuppetMode(v.m, v.n);
       this.stage.puppetSnap = v;
@@ -3239,7 +3284,7 @@ function startController(code) {
   };
 
   function render(s) {
-    if (s.g !== curG) { curG = s.g; build(s.g); }
+    if (s.g !== curG) { curG = s.g; window.__curG = curG; build(s.g); }
     pv.show(s.g !== 'lobby' && !!s.g);
     root.style.setProperty('--tc', s.tc || '#6366f1');
     const fn = { lobby: updLobby, relay: updRelay, sprint: updSprint, dodge: updDodge, baseball: updBaseball }[s.g];
