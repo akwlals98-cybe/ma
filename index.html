@@ -138,6 +138,8 @@ button{font:inherit;cursor:pointer;border:0;color:inherit}
 .act.catch.cool{opacity:.35}
 .dResult{position:fixed;inset:auto 16px 30%;background:#0f172a;border:3px solid var(--tc);border-radius:20px;padding:24px;font-size:28px;font-weight:900}
 @media (orientation:landscape) and (max-height:500px){.view{gap:8px}.stTitle{font-size:26px!important}}
+#errBox{position:fixed;left:10px;bottom:10px;max-width:70vw;z-index:50;display:flex;flex-direction:column;gap:4px}
+#errBox div{background:#7f1d1d;color:#fff;padding:8px 12px;border-radius:10px;font-size:13px;word-break:break-all}
 </style>
 </head>
 <body>
@@ -1031,6 +1033,18 @@ function showLanding() {
   ));
 }
 
+function showErr(msg) {
+  let box = document.getElementById('errBox');
+  if (!box) { box = h('div', { id: 'errBox' }); document.body.append(box); }
+  box.append(h('div', { text: '⚠️ ' + msg }));
+}
+window.addEventListener('error', e => showErr('오류: ' + (e.message || e.error)));
+window.addEventListener('unhandledrejection', e => showErr('오류: ' + (e.reason && e.reason.message || e.reason)));
+function nullStage() {
+  const noop = () => { };
+  return { syncAvatars: noop, buildLobby: noop, buildRelay: noop, buildDodge: noop, spawnText: noop, spawnRing: noop, avatarPos: () => null, update: noop, laneZ: () => 0 };
+}
+
 /* =====================================================================
    교실 화면 (호스트)
    ===================================================================== */
@@ -1071,11 +1085,16 @@ async function startHost() {
   </div>`;
 
   const libs = Promise.allSettled([loadScript(PEER_URL, 'Peer'), loadScript(QR_URL, 'qrcode')]);
-  let THREE;
-  try { THREE = await import(THREE_URL); }
-  catch (e) { $('#net').textContent = '3D 엔진을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.'; return; }
+  let stage = null;
+  try {
+    const THREE = await import(THREE_URL);
+    stage = new Stage(THREE, $('#stage'));
+  } catch (e) {
+    // 3D가 안 되는 컴퓨터여도 접속·경기 진행은 되도록 (점수판만 표시)
+    showErr('3D 화면을 켤 수 없어요 (' + (e && e.message || e) + '). 점수판으로만 진행돼요.');
+    stage = nullStage();
+  }
   await libs;
-  const stage = new Stage(THREE, $('#stage'));
   wakeLock();
 
   const players = new Map(); // id -> {id,name,bot,conn,connected}
