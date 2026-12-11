@@ -974,8 +974,13 @@ function cleanName(s) {
 function baseURL() { return location.href.split('#')[0].split('?')[0]; }
 async function wakeLock() { try { await navigator.wakeLock?.request('screen'); } catch (e) { /* 지원 안 함 */ } }
 const MQTT_URL = 'https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js';
-// 공개 MQTT 메시지 서버 두 곳 (한 곳이 막혀도 다른 곳으로 연결)
-const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+// 공개 MQTT 메시지 서버 (일반 웹과 같은 443 포트를 쓰는 곳 우선 — 학교·회사망에서 덜 막힘)
+const BROKERS = [
+  { url: 'wss://mqtt.eclipseprojects.io:443/mqtt' },
+  { url: 'wss://public.cloud.shiftr.io:443', username: 'public', password: 'public' },
+  { url: 'wss://broker.emqx.io:8084/mqtt' }
+];
+function brokerOpts(b, extra) { const o = Object.assign({ clean: true, reconnectPeriod: 2000, keepalive: 20 }, extra); if (b.username) { o.username = b.username; o.password = b.password; } return o; }
 const TOPIC = code => 'pe3dkr/v2/' + code;
 const QR_URL = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
 const _scripts = {};
@@ -1181,9 +1186,9 @@ async function startHost() {
     code = store('pe3d-hostcode') || randCode();
     store('pe3d-hostcode', code);
     setJoinInfo();
-    BROKERS.forEach((url, bi) => {
-      const cl = mqtt.connect(url, { clientId: 'h' + code + bi + randCode(4), clean: true, reconnectPeriod: 2000, connectTimeout: 8000, keepalive: 20 });
-      const n = { url, cl, ok: false };
+    BROKERS.forEach((b, bi) => {
+      const cl = mqtt.connect(b.url, brokerOpts(b, { clientId: 'h' + code + bi + randCode(4), connectTimeout: 8000 }));
+      const n = { url: b.url, cl, ok: false };
       nets[bi] = n;
       cl.on('connect', () => { n.ok = true; cl.subscribe(TOPIC(code) + '/up', { qos: 0 }); updNet(); });
       cl.on('close', () => { n.ok = false; updNet(); });
@@ -1538,12 +1543,12 @@ function startController(code) {
     }, 2000);
   }
   function tryBroker(i) {
-    const url = BROKERS[i % BROKERS.length];
+    const b = BROKERS[i % BROKERS.length];
     setNet(`⏳ 접속 서버에 연결하는 중… (${i % BROKERS.length + 1}번 서버)`);
-    const c = mqtt.connect(url, {
-      clientId: 's' + cid.slice(-10) + randCode(4), clean: true, reconnectPeriod: 2000, connectTimeout: 6000, keepalive: 20,
+    const c = mqtt.connect(b.url, brokerOpts(b, {
+      clientId: 's' + cid.slice(-10) + randCode(4), connectTimeout: 6000,
       will: { topic: TOPIC(code) + '/up', payload: JSON.stringify({ c: cid, t: 'bye' }), qos: 0, retain: false }
-    });
+    }));
     cl = c;
     let everOk = false;
     // 첫 연결이 7초 안에 안 되면 다른 서버로
