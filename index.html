@@ -6,7 +6,6 @@
 <meta name="theme-color" content="#0f172a">
 <title>우리 반 3D 체육대회</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link rel="preconnect" href="https://0.peerjs.com">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" media="print" onload="this.media='all'">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -974,7 +973,10 @@ function cleanName(s) {
 }
 function baseURL() { return location.href.split('#')[0].split('?')[0]; }
 async function wakeLock() { try { await navigator.wakeLock?.request('screen'); } catch (e) { /* 지원 안 함 */ } }
-const PEER_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
+const MQTT_URL = 'https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js';
+// 공개 MQTT 메시지 서버 두 곳 (한 곳이 막혀도 다른 곳으로 연결)
+const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+const TOPIC = code => 'pe3dkr/v2/' + code;
 const QR_URL = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
 const _scripts = {};
 function loadScript(url, globalName) {
@@ -1084,7 +1086,7 @@ async function startHost() {
     <div id="miniQR" class="hidden"><img alt=""><span></span></div>
   </div>`;
 
-  const libs = Promise.allSettled([loadScript(PEER_URL, 'Peer'), loadScript(QR_URL, 'qrcode')]);
+  const libs = Promise.allSettled([loadScript(MQTT_URL, 'mqtt'), loadScript(QR_URL, 'qrcode')]);
   let stage = null;
   try {
     const THREE = await import(THREE_URL);
@@ -1099,7 +1101,7 @@ async function startHost() {
 
   const players = new Map(); // id -> {id,name,bot,conn,connected}
   const kicked = new Set();
-  let sim = null, mode = 'relay', teamCount = 4, code = '', peer = null;
+  let sim = null, mode = 'relay', teamCount = 4, code = '';
   let botN = 0, lastPush = 0, overShown = false, goFlash = 0;
 
   const RULES = {
@@ -1151,7 +1153,7 @@ async function startHost() {
   function kick(id) {
     const p = players.get(id);
     if (!p) return;
-    if (!p.bot) { kicked.add(id); try { p.conn?.send({ t: 'kicked' }); } catch (e) { } setTimeout(() => { try { p.conn?.close(); } catch (e) { } }, 400); }
+    if (!p.bot) { kicked.add(id); sendTo(p, { t: 'kicked' }); }
     players.delete(id);
     refreshLobby();
   }
@@ -1172,41 +1174,49 @@ async function startHost() {
     } else $('#net').textContent = '';
   }
 
-  /* --- 네트워크 (PeerJS) --- */
-  function openPeer() {
-    if (typeof Peer === 'undefined') { $('#net').textContent = '접속 모듈을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.'; return; }
+  /* --- 네트워크 (MQTT 메시지 서버) --- */
+  const nets = [];
+  function openNet() {
+    if (typeof mqtt === 'undefined') { $('#net').textContent = '접속 모듈을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.'; return; }
     code = store('pe3d-hostcode') || randCode();
-    peer = new Peer(PREFIX + code, { debug: 1 });
-    peer.on('open', () => { store('pe3d-hostcode', code); setJoinInfo(); });
-    peer.on('connection', onConn);
-    peer.on('disconnected', () => { $('#net').textContent = '연결 서버와 다시 연결하는 중…'; setTimeout(() => { if (!peer.destroyed) peer.reconnect(); }, 1500); });
-    peer.on('error', err => {
-      if (err.type === 'unavailable-id') {
-        // 같은 코드를 이미 다른 창이 쓰고 있으면 새 코드로
-        try { peer.destroy(); } catch (e) { }
-        try { localStorage.removeItem('pe3d-hostcode'); } catch (e) { }
-        code = randCode();
-        store('pe3d-hostcode', code);
-        setTimeout(openPeer, 300);
-      } else if (err.type === 'peer-unavailable') { /* 무시 */ }
-      else { $('#net').textContent = '접속 서버 문제: ' + err.type + ' — 잠시 후 자동으로 다시 시도해요.'; }
+    store('pe3d-hostcode', code);
+    setJoinInfo();
+    BROKERS.forEach((url, bi) => {
+      const cl = mqtt.connect(url, { clientId: 'h' + code + bi + randCode(4), clean: true, reconnectPeriod: 2000, connectTimeout: 8000, keepalive: 20 });
+      const n = { url, cl, ok: false };
+      nets[bi] = n;
+      cl.on('connect', () => { n.ok = true; cl.subscribe(TOPIC(code) + '/up', { qos: 0 }); updNet(); });
+      cl.on('close', () => { n.ok = false; updNet(); });
+      cl.on('error', () => { });
+      cl.on('message', (topic, buf) => {
+        let d; try { d = JSON.parse(buf.toString()); } catch (e) { return; }
+        onData(bi, d);
+      });
     });
+    updNet();
   }
-  function onConn(conn) {
-    conn.on('data', d => onData(conn, d));
-    const closed = () => { const p = players.get(conn._pid); if (p && p.conn === conn) { p.connected = false; refreshLobby(); } };
-    conn.on('close', closed);
-    conn.on('error', closed);
+  function updNet() {
+    const ok = nets.filter(n => n && n.ok).length;
+    const el = $('#net');
+    if (location.protocol === 'file:') return;
+    el.textContent = ok ? '' : '⏳ 접속 서버에 연결하는 중… (계속 이러면 인터넷 연결을 확인해 주세요)';
   }
-  function onData(conn, d) {
+  function sendTo(p, obj) {
+    const n = nets[p.net ?? 0];
+    if (!n || !n.ok) return;
+    try { n.cl.publish(TOPIC(code) + '/d/' + p.id, JSON.stringify(obj), { qos: 0 }); } catch (e) { }
+  }
+  function onData(bi, d) {
     if (!d || typeof d !== 'object') return;
+    const cid = String(d.c || '').slice(0, 40);
+    if (!cid || cid.startsWith('bot')) return;
+    const now = performance.now();
+    if (kicked.has(cid)) { sendTo({ id: cid, net: bi }, { t: 'kicked' }); return; }
+    if (d.t === 'probe') { sendTo({ id: cid, net: bi }, { t: 'here' }); return; }
+    let p = players.get(cid);
     if (d.t === 'hello') {
-      const cid = String(d.id || '').slice(0, 40);
-      if (!cid || cid.startsWith('bot')) return;
-      if (kicked.has(cid)) { try { conn.send({ t: 'kicked' }); } catch (e) { } return; }
-      let p = players.get(cid);
       if (!p) {
-        if (players.size >= 40) { try { conn.send({ t: 'full' }); } catch (e) { } return; }
+        if (players.size >= 40) { sendTo({ id: cid, net: bi }, { t: 'full' }); return; }
         let name = cleanName(d.name), base = name, k = 2;
         const names = new Set([...players.values()].map(x => x.name));
         while (names.has(name)) name = base.slice(0, 6) + k++;
@@ -1214,21 +1224,21 @@ async function startHost() {
         players.set(cid, p);
         sfx.join();
       }
-      if (p.conn && p.conn !== conn) { try { p.conn.close(); } catch (e) { } }
-      p.conn = conn; p.connected = true; p.lastKey = ''; conn._pid = cid;
+      p.net = bi; p.connected = true; p.lastSeen = now; p.lastKey = '';
       refreshLobby();
       return;
     }
-    const p = players.get(conn._pid);
-    if (!p || p.conn !== conn) return;
-    const now = performance.now();
+    if (!p) { sendTo({ id: cid, net: bi }, { t: 'who' }); return; } // 선생님 화면이 새로고침된 경우: 다시 인사 요청
+    p.net = bi; p.lastSeen = now;
+    if (d.t === 'bye') { p.connected = false; refreshLobby(); return; }
+    if (!p.connected) { p.connected = true; p.lastKey = ''; refreshLobby(); }
     switch (d.t) {
       case 'in': if (sim?.type === 'dodge') sim.input(p.id, d.x, d.y); break;
-      case 'step':
-        if (now - (p.lastStep || 0) < 65) return;
-        p.lastStep = now;
-        if (sim?.type === 'relay') sim.step(p.id);
+      case 'step': {
+        const n = Math.max(0, Math.min(3, d.n | 0 || 1));
+        if (sim?.type === 'relay') for (let i = 0; i < n; i++) sim.step(p.id);
         break;
+      }
       case 'cheer':
         if (now - (p.lastCheer || 0) < 250) return;
         p.lastCheer = now;
@@ -1240,19 +1250,24 @@ async function startHost() {
     }
   }
   function pushStatuses(now) {
-    if (now - lastPush < 120) return;
+    if (now - lastPush < 150) return;
     lastPush = now;
+    let changed = false;
     for (const p of players.values()) {
-      if (p.bot || !p.connected || !p.conn?.open) continue;
+      if (p.bot) continue;
+      if (p.connected && now - (p.lastSeen || 0) > 10000) { p.connected = false; changed = true; }
+      if (!p.connected) continue;
       const st = sim ? sim.status(p.id) : { g: 'lobby' };
       st.name = p.name;
       if (st.team != null) { st.tn = TEAM_NAMES[st.team]; st.tc = TEAM_COLORS[st.team]; }
       const key = JSON.stringify(st);
-      if (key !== p.lastKey || now - (p.lastSent || 0) > 2000) {
+      // 바뀌었을 때만 보내고, 연결 확인용으로 3초마다 한 번씩
+      if (key !== p.lastKey || now - (p.lastSent || 0) > 3000) {
         p.lastKey = key; p.lastSent = now;
-        try { p.conn.send({ t: 'st', s: st }); } catch (e) { }
+        sendTo(p, { t: 'st', s: st });
       }
     }
+    if (changed) refreshLobby();
   }
 
   /* --- 경기 흐름 --- */
@@ -1440,7 +1455,7 @@ async function startHost() {
   requestAnimationFrame(frame);
   // 접속 상태 표시를 주기적으로 갱신
   setInterval(() => { if (!sim) refreshLobby(); else stage.syncAvatars(players, colorOf); }, 3000);
-  openPeer();
+  openNet();
 }
 
 /* =====================================================================
@@ -1451,7 +1466,7 @@ function startController(code) {
   let cid = store('pe3d-cid');
   if (!cid) { cid = 'c' + randCode(10).toLowerCase() + Date.now().toString(36); store('pe3d-cid', cid); }
   let name = store('pe3d-name') || '';
-  let peer = null, conn = null, kickedOut = false, dialTimer = null, curG = null, last = {};
+  let cl = null, netOk = false, hostSeen = false, lastHostMsg = 0, kickedOut = false, curG = null, last = {};
   let shakeOn = false, lastShake = 0;
 
   document.addEventListener('gesturestart', e => e.preventDefault());
@@ -1483,9 +1498,9 @@ function startController(code) {
     store('pe3d-name', name);
     joined = true;
     wakeLock();
-    if (conn && conn.open) sayHello();
-    else showMsg('선생님 화면과 연결하는 중…', '보통 몇 초면 연결돼요');
-    ensurePeer();
+    if (netOk) sayHello();
+    if (!hostSeen) showMsg('선생님 화면과 연결하는 중…', '보통 몇 초면 연결돼요');
+    ensureNet();
   };
   joinBtn.onclick = join;
   nameIn.addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
@@ -1500,69 +1515,64 @@ function startController(code) {
   function sayHello() { send({ t: 'hello', id: cid, name }); }
 
   /* 연결: QR로 들어오자마자 (이름을 쓰는 동안) 미리 연결을 시작해 둠 */
-  async function ensurePeer() {
-    if (peer || !code) return;
-    peer = 'loading';
+  async function ensureNet() {
+    if (cl || !code) return;
+    cl = 'loading';
     setNet('⏳ 연결 준비 중…');
-    try { await loadScript(PEER_URL, 'Peer'); }
+    try { await loadScript(MQTT_URL, 'mqtt'); }
     catch (e) {
-      peer = null;
+      cl = null;
       setNet('⚠️ 인터넷 연결을 확인해 주세요');
       if (joined) showMsg('연결할 수 없어요', '인터넷 연결을 확인하고 새로고침해 주세요');
       return;
     }
-    peer = new Peer({ debug: 1 });
-    peer.on('open', () => { setNet('⏳ 선생님 화면 찾는 중…'); dial(); });
-    peer.on('disconnected', () => setTimeout(() => { if (!peer.destroyed) { try { peer.reconnect(); } catch (e) { } } }, 1000));
-    peer.on('error', err => {
-      if (err.type === 'peer-unavailable') {
-        setNet(`⏳ 선생님 화면을 기다리는 중… (방 코드 ${code})`);
-        if (curG) { banner.textContent = '선생님 화면과 다시 연결하는 중…'; banner.classList.remove('hidden'); }
-        else if (joined) showMsg('방을 찾고 있어요…', `방 코드 ${code} — 선생님 화면이 켜져 있는지 확인해 주세요`);
-        scheduleDial(2000);
-      } else {
-        setNet('⚠️ 연결이 불안정해요. 다시 시도하는 중…');
-        scheduleDial(3000);
-      }
-    });
+    tryBroker(0);
+    // 주기적으로: 선생님 화면 찾기 / 연결 유지 신호
+    setInterval(() => {
+      if (kickedOut || !netOk) return;
+      const now = performance.now();
+      if (!joined) { if (!hostSeen) send({ t: 'probe' }); return; }
+      if (!curG) sayHello(); // 아직 선생님 화면에서 답이 없으면 다시 인사
+      else send({ t: 'ping' });
+      if (curG && now - lastHostMsg > 7000) { banner.textContent = '선생님 화면과 연결을 확인하는 중…'; banner.classList.remove('hidden'); }
+    }, 2000);
   }
-  function scheduleDial(ms) { clearTimeout(dialTimer); dialTimer = setTimeout(dial, ms); }
-  function dial() {
-    if (kickedOut || !peer || typeof peer === 'string' || peer.destroyed) return;
-    if (peer.disconnected || !peer.open) { try { peer.reconnect(); } catch (e) { } scheduleDial(1500); return; }
-    if (conn) { const old = conn; conn = null; try { old.close(); } catch (e) { } }
-    const c = peer.connect(PREFIX + code, { serialization: 'json', reliable: true });
-    conn = c;
-    // 진단: 연결 단계 표시
-    const t0 = performance.now();
-    const diag = setInterval(() => {
-      if (c !== conn || c.open) { clearInterval(diag); return; }
-      const pc = c.peerConnection;
-      const st = pc ? `${pc.iceGatheringState}/${pc.iceConnectionState}/${pc.connectionState}` : '없음';
-      setNet(`⏳ 선생님 화면 찾는 중… ${Math.round((performance.now() - t0) / 1000)}초 [${st}]`);
-    }, 1000);
-    c.on('open', () => {
-      if (c !== conn) return;
-      clearTimeout(dialTimer);
-      setNet('✅ 선생님 화면과 연결됐어요', true);
-      banner.classList.add('hidden');
-      if (joined) sayHello();
+  function tryBroker(i) {
+    const url = BROKERS[i % BROKERS.length];
+    setNet(`⏳ 접속 서버에 연결하는 중… (${i % BROKERS.length + 1}번 서버)`);
+    const c = mqtt.connect(url, {
+      clientId: 's' + cid.slice(-10) + randCode(4), clean: true, reconnectPeriod: 2000, connectTimeout: 6000, keepalive: 20,
+      will: { topic: TOPIC(code) + '/up', payload: JSON.stringify({ c: cid, t: 'bye' }), qos: 0, retain: false }
     });
-    c.on('data', d => { if (c === conn) onMsg(d); });
-    c.on('close', () => {
-      if (c !== conn || kickedOut) return;
-      if (curG) { banner.textContent = '연결이 끊겼어요. 다시 연결하는 중…'; banner.classList.remove('hidden'); }
-      scheduleDial(1000);
+    cl = c;
+    let everOk = false;
+    // 첫 연결이 7초 안에 안 되면 다른 서버로
+    const failT = setTimeout(() => { if (!everOk) { try { c.end(true); } catch (e) { } tryBroker(i + 1); } }, 7000);
+    c.on('connect', () => {
+      everOk = true; clearTimeout(failT);
+      netOk = true;
+      c.subscribe(TOPIC(code) + '/d/' + cid, { qos: 0 }, () => {
+        if (!hostSeen) setNet(`⏳ 선생님 화면 찾는 중… (방 코드 ${code})`);
+        if (joined) sayHello(); else send({ t: 'probe' });
+      });
     });
-    // 느린 네트워크(학교 와이파이 등)는 연결에 시간이 걸리므로 충분히 기다린 뒤에만 다시 시도
-    scheduleDial(20000);
+    c.on('close', () => { netOk = false; if (curG && !kickedOut) { banner.textContent = '연결이 끊겼어요. 다시 연결하는 중…'; banner.classList.remove('hidden'); } });
+    c.on('error', () => { });
+    c.on('message', (topic, buf) => { let d; try { d = JSON.parse(buf.toString()); } catch (e) { return; } onMsg(d); });
   }
-  function send(o) { if (conn && conn.open) { try { conn.send(o); } catch (e) { } } }
+  function send(o) {
+    if (!netOk || typeof cl !== 'object' || !cl) return;
+    o.c = cid;
+    try { cl.publish(TOPIC(code) + '/up', JSON.stringify(o), { qos: 0 }); } catch (e) { }
+  }
   function onMsg(d) {
     if (!d || typeof d !== 'object') return;
-    clearTimeout(dialTimer);
-    if (d.t === 'kicked') { kickedOut = true; showMsg('참가가 종료되었어요', '선생님께 말씀드려 주세요'); try { peer.destroy(); } catch (e) { } return; }
+    lastHostMsg = performance.now();
+    if (!hostSeen) { hostSeen = true; setNet('✅ 선생님 화면과 연결됐어요', true); }
+    banner.classList.add('hidden');
+    if (d.t === 'kicked') { kickedOut = true; showMsg('참가가 종료되었어요', '선생님께 말씀드려 주세요'); try { cl.end(true); } catch (e) { } return; }
     if (d.t === 'full') { kickedOut = true; showMsg('방이 꽉 찼어요', '최대 40명까지 들어올 수 있어요'); return; }
+    if (d.t === 'who') { if (joined) sayHello(); return; }
     if (d.t === 'st') render(d.s || {});
   }
   // 아이폰은 진동이 안 돼서 화면 번쩍임으로 차례를 알려줌
@@ -1607,7 +1617,12 @@ function startController(code) {
     R.cheer = onTap(h('button', { class: 'cheerBtn', text: '📣 응원하기!' }), () => { send({ t: 'cheer' }); buzz(20); popAnim(R.cheer); });
     view.append(R.team, R.title, R.sub, R.feet, R.cheer, R.shake);
   }
-  function step() { send({ t: 'step' }); buzz(15); }
+  let pendingSteps = 0, stepTimer = null;
+  function step() {
+    pendingSteps++;
+    buzz(15);
+    if (!stepTimer) stepTimer = setTimeout(() => { stepTimer = null; const n = Math.min(3, pendingSteps); pendingSteps = 0; send({ t: 'step', n }); }, 90);
+  }
   function popAnim(el) { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
   function foot(btn) {
     if (last.role !== 'running' || last.sub !== 'race') {
@@ -1685,13 +1700,16 @@ function startController(code) {
     view.append(D.top, h('div', { class: 'dMain' }, pad, acts), D.result);
     D.throwB = throwB; D.catchB = catchB;
 
-    let jp = null, ox = 0, oy = 0, jx = 0, jy = 0, lastSend = 0;
+    let jp = null, ox = 0, oy = 0, jx = 0, jy = 0, lastSend = 0, sentX = 9, sentY = 9;
     const R0 = 45;
     const sendIn = force => {
       const now = performance.now();
-      if (!force && now - lastSend < 50) return;
-      lastSend = now;
-      send({ t: 'in', x: Math.round(jx * 100) / 100, y: Math.round(jy * 100) / 100 });
+      const x = Math.round(jx * 10) / 10, y = Math.round(jy * 10) / 10;
+      const same = x === sentX && y === sentY;
+      if (!force && (now - lastSend < 80 || same)) return;
+      if (force && same && now - lastSend < 400) return;
+      lastSend = now; sentX = x; sentY = y;
+      send({ t: 'in', x, y });
     };
     const start = (x, y) => {
       const r = pad.getBoundingClientRect();
@@ -1713,8 +1731,10 @@ function startController(code) {
       jp = null; jx = 0; jy = 0;
       knob.style.transform = '';
       base.classList.remove('on');
-      sendIn(true);
-      setTimeout(() => { if (jp === null) sendIn(true); }, 150);
+      // 멈춤 신호는 확실히 전달되도록 두 번 보냄
+      sentX = 0; sentY = 0; lastSend = performance.now();
+      send({ t: 'in', x: 0, y: 0 });
+      setTimeout(() => { if (jp === null) send({ t: 'in', x: 0, y: 0 }); }, 200);
     };
     if (HAS_TOUCH) {
       // 아이폰: 손가락 번호(identifier)로 직접 추적해야 끌기가 끊기지 않음
@@ -1782,7 +1802,7 @@ function startController(code) {
     } else D.result.classList.add('hidden');
   }
 
-  ensurePeer();
+  ensureNet();
   if (code && name) join();
 }
 
