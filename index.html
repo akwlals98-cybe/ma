@@ -886,7 +886,7 @@ class BaseballSim {
     if (sw.take) kind = P.strike ? 'strikeLook' : 'ball';
     else {
       const e = Math.abs(sw.e);
-      q = e <= 35 ? 3 : e <= 75 ? 2 : e <= 130 ? 1 : 0; // 타이밍 오차(ms)
+      q = e <= 45 ? 3 : e <= 95 ? 2 : e <= 160 ? 1 : 0; // 타이밍 오차(ms)
       if (!P.strike && q > 0) q--; // 볼을 치면 잘 안 맞음
       if (q === 0) kind = 'swingMiss';
       else {
@@ -1667,6 +1667,7 @@ class Stage {
       if (e.contact) this.hype = Math.max(this.hype, 1.2);
       if (!e.take) { const av = this.avatars.get(e.batter); if (av) av.userData.swingT = 0.45; }
     } else if (e.type === 'bbResult') {
+      if (e.land || (e.moves && e.moves.length)) this.bbView = 'field';
       if (e.land) {
         const k = e.kind;
         const dur = { hr: 2.4, double: 1.6, single: 1.1, fly: 2.0, ground: 0.9, foul: 1.3 }[k] || 1.2;
@@ -1752,7 +1753,7 @@ class Stage {
       const u = av.userData, t = u.lastTg;
       if (!t) continue;
       a.push([idxOf(id), R(av.position.x), R(av.position.z), Math.round(u.face * 100), R(t.run || 0),
-        (t.hop ? 1 : 0) | (t.bat ? 2 : 0) | (t.catching ? 4 : 0) | (t.out ? 8 : 0) | (u.label.visible ? 16 : 0) | (u.swingT > 0 ? 32 : 0) | (u.throwT > 0 ? 64 : 0)]);
+        (t.hop ? 1 : 0) | (t.bat ? 2 : 0) | (t.catching ? 4 : 0) | (t.out ? 8 : 0) | (u.label.visible ? 16 : 0) | (u.swingT > 0 ? 32 : 0) | (u.throwT > 0 ? 64 : 0) | (t.hide ? 128 : 0)]);
     }
     let b = [];
     if (this.mode === 'dodge') b = this.ballMeshes.map(m => [R(m.position.x), R(m.position.y), R(m.position.z)]);
@@ -1788,7 +1789,7 @@ class Stage {
       const id = 'p' + a[0];
       if (!this.avatars.has(id)) continue;
       const fl = a[5];
-      targets.set(id, { x: a[1] / 10, z: a[2] / 10, y: 0, face: a[3] / 100, run: a[4] / 10, hop: !!(fl & 1), bat: !!(fl & 2), catching: !!(fl & 4), out: !!(fl & 8), label: !!(fl & 16), sw: !!(fl & 32), th: !!(fl & 64), k: 9 });
+      targets.set(id, { x: a[1] / 10, z: a[2] / 10, y: 0, face: a[3] / 100, run: a[4] / 10, hop: !!(fl & 1), bat: !!(fl & 2), catching: !!(fl & 4), out: !!(fl & 8), label: !!(fl & 16), sw: !!(fl & 32), th: !!(fl & 64), hide: !!(fl & 128), k: 9 });
     }
     const b = S.b || [];
     const place = (m, v) => { if (!m) return; m.visible = !!v; if (v) m.position.lerp(new this.T.Vector3(v[0] / 10, v[1] / 10, v[2] / 10), 0.5); };
@@ -1874,7 +1875,16 @@ class Stage {
         targets.set(q.id, { x: this.sX(q.pos) + (done ? 2 + (q.rank % 3) : 0), z: this.sLaneZ(q.lane), face: Math.PI / 2, run: done ? 0 : q.vel, y: 0, label: true, hop: done && q.rank <= 3 });
       }
     } else if (this.mode === 'baseball' && sim) {
-      this.setCam(-5, 11, 13.5, 0.5, 0, -11);
+      // 시점: 타석 중엔 타자 등 뒤에서(투수 정면), 타구가 나가면 수비·주루가 보이게 높이 전환
+      if (sim.phase === 'aim' || sim.phase === 'countdown') this.bbView = 'bat';
+      if (sim.phase === 'done') this.bbView = 'field';
+      const batView = this.bbView !== 'field';
+      if (batView) this.setCam(0.7, 2.6, 5.2, -0.35, 1.05, -9);
+      else {
+        const bp = this.bbBall && this.bbBall.visible ? this.bbBall.position : null;
+        const lx = bp ? clamp(bp.x, -20, 20) * 0.45 : 0, lz = bp ? clamp(bp.z, -32, 0) * 0.55 - 7 : -11;
+        this.setCam(lx * 0.4, 15, 15, lx, 0, lz);
+      }
       const want = new Map(); // id -> {x,z,face,label,bat}
       const fp = sim.fieldPositions();
       // AI 수비수 캐릭터 준비 (회색 유니폼 + 팀 색 원)
@@ -1890,12 +1900,13 @@ class Stage {
       for (const f of fp) {
         let x = f.x, z = f.z;
         if (this.bbChase && this.bbChase.id === f.id && this.time < this.bbChase.until) { x = this.bbChase.x; z = this.bbChase.z; }
-        want.set(f.id, { x, z, face: faceHome(f.x, f.z), label: true, spd: 8 });
+        const hideC = f.pos === 0 && batView; // 타자 시점에선 포수 자리에 카메라가 있으니 포수는 숨김
+        want.set(f.id, { x, z, face: faceHome(f.x, f.z), label: !hideC, hide: hideC, spd: 8 });
       }
       let k = 0;
       for (const id of sim.fieldTeam.order) if (!want.has(id)) { want.set(id, { x: 10 + (k % 6) * 1.0, z: -1.5 - Math.floor(k / 6) * 1.0, face: -Math.PI / 2, spd: 6 }); k++; }
       const bt = sim.batTeam;
-      if (sim.batter) want.set(sim.batter, { x: -1.0, z: 0.35, face: Math.PI / 2, label: true, bat: true, spd: 6 });
+      if (sim.batter) want.set(sim.batter, { x: 1.0, z: 0.35, face: -Math.PI / 2, label: !batView, bat: true, spd: 6 });
       sim.bases.forEach((id, i) => { if (id) { const [x, z] = bbBasePos(i + 1); want.set(id, { x: x - 0.6, z: z + 0.4, face: faceHome(x, z), label: true, spd: 7 }); } });
       k = 0;
       const n = bt.order.length;
@@ -1917,7 +1928,7 @@ class Stage {
         let moving = false;
         if (dd > 0.05) { const m = Math.min(dd, step); cur.x += dx / dd * m; cur.z += dz / dd * m; moving = dd > 0.25; }
         else if (path && path.length) path.shift();
-        targets.set(id, { x: cur.x, z: cur.z, y: 0, face: moving ? Math.atan2(dx, dz) : w.face, run: moving ? spd : 0, label: w.label || moving, bat: w.bat && !moving });
+        targets.set(id, { x: cur.x, z: cur.z, y: 0, face: moving ? Math.atan2(dx, dz) : w.face, run: moving ? spd : 0, label: w.label || moving, bat: w.bat && !moving, hide: !!w.hide && !moving });
       }
       this.bbSnap = false;
       // 공 애니메이션
@@ -2015,6 +2026,7 @@ class Stage {
       u.inner.position.y = bob;
       u.inner.rotation.x = lean;
       u.ring.visible = !!tg.catching;
+      av.visible = !tg.hide;
       u.label.visible = (this.mode !== 'relay' && this.mode !== 'sprint' && this.mode !== 'baseball') || !!tg.label;
       // 야구: 타격 자세 / 스윙 / 투구 동작
       u.bat.visible = !!tg.bat;
@@ -2174,7 +2186,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1211-2350';
+const BUILD = '1212-0007';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -3540,7 +3552,8 @@ function startController(code) {
       B.swung = true;
       const e = performance.now() - (B.t0 + B.f);
       send({ t: 'swing', pid: B.pitchId, e: Math.round(e) });
-      B.swingAt = performance.now();
+      B.swingAt = performance.now(); B.swingE = e;
+      const [ft, fc] = swingFeedback(e); B.fb = { text: ft, color: fc, until: performance.now() + 2200 };
       buzz(40); popAnim(B.swingBtn);
     };
     onTap(B.swingBtn, doSwing);
@@ -3585,44 +3598,86 @@ function startController(code) {
       btn.addEventListener('pointercancel', e => { if (e.pointerId === pid) end(); });
     }
   }
+  // 타이밍 판정 (교실 화면과 같은 기준)
+  const TIMING = [[45, '🔥 완벽한 타이밍!', '#4ade80'], [95, '👍 좋은 타이밍', '#a3e635'], [160, '', '#facc15']];
+  function swingFeedback(e) {
+    const a = Math.abs(e), sec = (a / 1000).toFixed(2);
+    if (a <= TIMING[0][0]) return [TIMING[0][1], TIMING[0][2]];
+    if (a <= TIMING[1][0]) return [TIMING[1][1] + (e < 0 ? ' (살짝 빠름)' : ' (살짝 늦음)'), TIMING[1][2]];
+    if (a <= TIMING[2][0]) return [(e < 0 ? '⏩ 조금 빨랐어요 ' : '⏪ 조금 늦었어요 ') + sec + '초', TIMING[2][2]];
+    return [(e < 0 ? '⏩ 너무 빨랐어요 ' : '⏪ 너무 늦었어요 ') + sec + '초', '#f87171'];
+  }
   function drawBatter() {
     const cv = B.cv, ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
     ctx.clearRect(0, 0, W, H);
+    const now = performance.now();
     // 스트라이크존
-    const cx = W / 2, cy = H * 0.56, cell = W * 0.16;
-    ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.lineWidth = 2;
+    const cx = W / 2, cy = H * 0.47, cell = W * 0.14, topY = H * 0.07;
+    ctx.strokeStyle = 'rgba(255,255,255,.14)'; ctx.lineWidth = 2;
     for (let i = -2; i <= 3; i++) { ctx.beginPath(); ctx.moveTo(cx + (i - 0.5) * cell, cy - 2.5 * cell); ctx.lineTo(cx + (i - 0.5) * cell, cy + 2.5 * cell); ctx.stroke(); ctx.beginPath(); ctx.moveTo(cx - 2.5 * cell, cy + (i - 0.5) * cell); ctx.lineTo(cx + 2.5 * cell, cy + (i - 0.5) * cell); ctx.stroke(); }
     ctx.strokeStyle = '#fde047'; ctx.lineWidth = 6;
     ctx.strokeRect(cx - 1.5 * cell, cy - 1.5 * cell, 3 * cell, 3 * cell);
-    // 투수 위치 (멀리)
-    ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.beginPath(); ctx.arc(cx, H * 0.08, 10, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.beginPath(); ctx.arc(cx, topY, 10, 0, Math.PI * 2); ctx.fill();
+    // 아래쪽 타이밍 바: 가운데 초록칸에 ▼가 들어올 때 스윙
+    const barY = H * 0.86, barW = W * 0.84, bx0 = cx - barW / 2, SPAN = 450; // 바 전체 = ±450ms
+    const msToX = ms => cx + (ms / SPAN) * (barW / 2);
+    ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(bx0, barY, barW, 34);
+    ctx.fillStyle = 'rgba(250,204,21,.55)'; ctx.fillRect(msToX(-160), barY, msToX(160) - msToX(-160), 34);
+    ctx.fillStyle = 'rgba(163,230,53,.75)'; ctx.fillRect(msToX(-95), barY, msToX(95) - msToX(-95), 34);
+    ctx.fillStyle = '#22c55e'; ctx.fillRect(msToX(-45), barY, msToX(45) - msToX(-45), 34);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 26px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.fillText('지금!', cx, barY + 40);
+    ctx.font = 'bold 20px sans-serif'; ctx.fillStyle = 'rgba(255,255,255,.6)';
+    ctx.fillText('빠름', bx0 + 34, barY + 42); ctx.fillText('늦음', bx0 + barW - 34, barY + 42);
+    // 스윙 후 결과 문구
+    if (B.fb && now < B.fb.until) {
+      ctx.font = 'bold 40px sans-serif'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = 8; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText(B.fb.text, cx, H * 0.77);
+      ctx.fillStyle = B.fb.color; ctx.fillText(B.fb.text, cx, H * 0.77);
+    }
     if (!B.t0) return;
-    const u = (performance.now() - B.t0) / B.f;
+    const el = now - B.t0, d = el - B.f; // d: 도착 시각 대비 (음수 = 아직 안 옴)
+    // 바 위 움직이는 표시
+    if (Math.abs(d) <= SPAN) {
+      const mx = msToX(d);
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(mx - 16, barY - 18); ctx.lineTo(mx + 16, barY - 18); ctx.lineTo(mx, barY + 2); ctx.fill();
+      ctx.fillRect(mx - 3, barY, 6, 34);
+    }
+    if (B.swingE != null) { const sx = msToX(Math.max(-SPAN, Math.min(SPAN, B.swingE))); ctx.fillStyle = '#f97316'; ctx.fillRect(sx - 4, barY - 6, 8, 46); }
+    const u = el / B.f;
     if (u > 1.25) return;
     const uu = Math.min(u, 1.25);
     const tx = cx + B.px * cell, ty = cy - B.py * cell;
     const bend = B.k === 'curve' ? -cell * 1.6 * uu * (1 - Math.min(1, uu)) * 2 : 0;
-    const x = cx + (tx - cx) * uu + bend, y = H * 0.08 + (ty - H * 0.08) * uu;
-    const r = 8 + 52 * Math.pow(Math.min(uu, 1), 2.2); // 가까워질수록 커짐
+    const x = cx + (tx - cx) * uu + bend, y = topY + (ty - topY) * uu;
+    const r = 7 + 38 * Math.pow(Math.min(uu, 1), 2.2); // 가까워질수록 커짐
+    // 도착 지점 표시 + 줄어드는 링: 링이 공 크기와 딱 맞을 때 = 지금!
+    if (u < 1.1) {
+      const rEnd = 45, rr = rEnd + Math.max(0, 1 - u) * cell * 3.2;
+      const near = Math.abs(d) <= 95;
+      ctx.strokeStyle = near ? '#4ade80' : 'rgba(255,255,255,.75)'; ctx.lineWidth = near ? 9 : 5;
+      ctx.beginPath(); ctx.arc(tx, ty, rr, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 3; ctx.setLineDash([8, 8]);
+      ctx.beginPath(); ctx.arc(tx, ty, rEnd, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    }
     ctx.fillStyle = '#fff'; ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 12;
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
     ctx.shadowBlur = 0; ctx.strokeStyle = '#ef4444'; ctx.lineWidth = Math.max(1, r / 10);
     ctx.beginPath(); ctx.arc(x - r * 0.9, y, r * 0.75, -0.9, 0.9); ctx.stroke();
     ctx.beginPath(); ctx.arc(x + r * 0.9, y, r * 0.75, Math.PI - 0.9, Math.PI + 0.9); ctx.stroke();
-    // 타이밍 안내: 도착 직전 존이 반짝
-    if (u > 0.82 && u < 1.08) { ctx.strokeStyle = 'rgba(74,222,128,.9)'; ctx.lineWidth = 10; ctx.strokeRect(cx - 1.5 * cell, cy - 1.5 * cell, 3 * cell, 3 * cell); }
   }
   function startPitchAnim(P) {
     B.pitchId = P.id; B.f = P.f; B.px = P.x; B.py = P.y; B.k = B.k; B.pk = P.k;
-    B.t0 = performance.now(); B.swung = false;
+    B.t0 = performance.now(); B.swung = false; B.swingE = null; B.fb = null;
     cancelAnimationFrame(B.raf);
     const loop = () => {
       if (curG !== 'baseball') return;
       drawBatter();
       const el = performance.now() - B.t0;
       // 공이 지나가고 0.35초 안에 스윙 안 하면 "안 침"
-      if (!B.swung && el > B.f + 350) { B.swung = true; send({ t: 'take', pid: B.pitchId }); B.sub.textContent = '공을 지켜봤어요 👀'; }
-      if (el < B.f + 900) B.raf = requestAnimationFrame(loop); else { B.t0 = 0; drawBatter(); }
+      if (!B.swung && el > B.f + 350) { B.swung = true; send({ t: 'take', pid: B.pitchId }); B.fb = { text: '👀 공을 지켜봤어요', color: '#e2e8f0', until: performance.now() + 1800 }; }
+      if (el < B.f + 900) B.raf = requestAnimationFrame(loop);
+      else { B.t0 = 0; const tail = () => { drawBatter(); if (curG === 'baseball' && !B.t0 && B.fb && performance.now() < B.fb.until + 50) B.raf = requestAnimationFrame(tail); }; tail(); }
     };
     loop();
   }
@@ -3638,7 +3693,7 @@ function startController(code) {
     if (s.spectator) { title = '이번 경기는 응원만!'; sub = '다음 경기부터 함께해요'; }
     else if (s.sub === 'countdown') title = '곧 경기 시작! ⚾';
     else if (s.sub === 'done') title = s.win === -1 ? '🤝 무승부!' : s.win === s.team ? '🏆 우리 팀 승리!' : '😢 아쉽게 졌어요!';
-    else if (s.role === 'bat') title = s.sub === 'aim' ? '🏏 내 타석! 투수를 기다려요' : s.sub === 'flight' ? '공이 온다! 존이 반짝일 때 스윙!' : '🏏 타석';
+    else if (s.role === 'bat') title = s.sub === 'aim' ? '🏏 내 타석! 링이 공에 딱 맞을 때 스윙' : s.sub === 'flight' ? '공이 온다! ▼가 초록칸에 오면 스윙!' : '🏏 타석';
     else if (s.role === 'pitch') title = s.sub === 'aim' ? (B.thrown ? '🧢 던졌어요!' : `🧢 내가 투수! (${s.aim}초)`) : '🧢 투구 완료';
     else if (s.role === 'ondeck') title = '⚡ 다음 타자! 준비하세요';
     else if (s.role === 'runner') title = '🏃 주자예요! 홈까지 달려요';
