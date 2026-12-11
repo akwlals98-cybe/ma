@@ -982,6 +982,34 @@ const BROKERS = [
 ];
 function brokerOpts(b, extra) { const o = Object.assign({ clean: true, reconnectPeriod: 2000, keepalive: 20 }, extra); if (b.username) { o.username = b.username; o.password = b.password; } return o; }
 const TOPIC = code => 'pe3dkr/v2/' + code;
+// Firebase 리얼타임 데이터베이스 (싱가포르) — 1순위 연결
+const FB_VER = '10.12.2';
+const FB_CONFIG = {
+  apiKey: 'AIzaSyBDCav0eZU0URiZv-WZT_y_ZOgTPw-DuiU',
+  authDomain: 'pe-game-34898.firebaseapp.com',
+  databaseURL: 'https://pe-game-34898-default-rtdb.asia-southeast1.firebasedatabase.app',
+  projectId: 'pe-game-34898',
+  storageBucket: 'pe-game-34898.firebasestorage.app',
+  messagingSenderId: '438531756867',
+  appId: '1:438531756867:web:2137bec545d2d8c59495f6'
+};
+let _fb = null;
+function loadFirebase() {
+  if (_fb) return _fb;
+  const base = `https://www.gstatic.com/firebasejs/${FB_VER}/`;
+  _fb = Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-auth.js'), import(base + 'firebase-database.js')]).then(([A, Au, D]) => {
+    const app = A.initializeApp(FB_CONFIG);
+    return {
+      auth: Au.getAuth(app), db: D.getDatabase(app), signInAnonymously: Au.signInAnonymously,
+      ref: D.ref, set: D.set, update: D.update, onValue: D.onValue, onChildAdded: D.onChildAdded,
+      onChildChanged: D.onChildChanged, onDisconnect: D.onDisconnect, serverTimestamp: D.serverTimestamp
+    };
+  });
+  _fb.catch(() => { _fb = null; });
+  return _fb;
+}
+function withTimeout(p, ms) { return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]); }
+const quiet = p => { try { p && p.catch && p.catch(() => { }); } catch (e) { } return p; };
 const QR_URL = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
 const _scripts = {};
 function loadScript(url, globalName) {
@@ -1181,11 +1209,63 @@ async function startHost() {
 
   /* --- 네트워크 (MQTT 메시지 서버) --- */
   const nets = [];
-  function openNet() {
-    if (typeof mqtt === 'undefined') { $('#net').textContent = '접속 모듈을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.'; return; }
+  let fb = null, fbOk = false;
+  async function openNet() {
     code = store('pe3d-hostcode') || randCode();
     store('pe3d-hostcode', code);
     setJoinInfo();
+    updNet();
+    try { await withTimeout(openFirebase(), 12000); } catch (e) { console.warn('firebase', e); }
+    openMqtt();
+  }
+  async function openFirebase() {
+    const F = await loadFirebase();
+    const cred = await F.signInAnonymously(F.auth);
+    const uid = cred.user.uid;
+    let ok = false;
+    for (let tries = 0; tries < 4 && !ok; tries++) {
+      try {
+        // 방 만들기 (이전 기록은 지움)
+        await F.set(F.ref(F.db, 'rooms/' + code), { meta: { host: uid, on: true, t: F.serverTimestamp() } });
+        ok = true;
+      } catch (e) {
+        // 다른 선생님이 같은 코드를 쓰고 있으면 새 코드로
+        code = randCode(); store('pe3d-hostcode', code); setJoinInfo();
+      }
+    }
+    if (!ok) throw new Error('room');
+    quiet(F.onDisconnect(F.ref(F.db, `rooms/${code}/meta/on`)).set(false));
+    F.onValue(F.ref(F.db, '.info/connected'), snap => {
+      fbOk = !!snap.val(); updNet();
+      if (fbOk) { quiet(F.set(F.ref(F.db, `rooms/${code}/meta/on`), true)); quiet(F.onDisconnect(F.ref(F.db, `rooms/${code}/meta/on`)).set(false)); }
+    });
+    fb = { F, uid, code };
+    const pRef = F.ref(F.db, `rooms/${code}/p`);
+    const handle = snap => onFbPlayer(snap.key, snap.val() || {});
+    F.onChildAdded(pRef, handle);
+    F.onChildChanged(pRef, handle);
+  }
+  // Firebase의 학생 칸 변화를 게임 메시지로 바꿔서 처리
+  const fbPrev = new Map();
+  function onFbPlayer(uid, v) {
+    let prev = fbPrev.get(uid) || {};
+    fbPrev.set(uid, v);
+    if (v.ss !== prev.ss) prev = { on: prev.on }; // 학생 쪽이 새로 시작했으면 카운터 기준을 0으로
+    const base = { c: uid };
+    if (v.on === false) { if (prev.on !== false) onData('fb', { ...base, t: 'bye' }); return; }
+    if (v.n && v.hi !== prev.hi) onData('fb', { ...base, t: 'hello', name: v.n });
+    else if (!v.n) { onData('fb', { ...base, t: 'ping' }); return; }
+    if ((v.x || 0) !== (prev.x || 0) || (v.y || 0) !== (prev.y || 0)) onData('fb', { ...base, t: 'in', x: v.x || 0, y: v.y || 0 });
+    const d = k => Math.max(0, (v[k] || 0) - (prev[k] || 0));
+    let n = Math.min(d('sp'), 12);
+    while (n > 0) { onData('fb', { ...base, t: 'step', n: Math.min(3, n) }); n -= 3; }
+    if (d('ch')) onData('fb', { ...base, t: 'cheer' });
+    if (d('th')) onData('fb', { ...base, t: 'throw' });
+    if (d('ca')) onData('fb', { ...base, t: 'catch' });
+    if (v.pg !== prev.pg) onData('fb', { ...base, t: 'ping' });
+  }
+  function openMqtt() {
+    if (typeof mqtt === 'undefined') { updNet(); return; }
     BROKERS.forEach((b, bi) => {
       const cl = mqtt.connect(b.url, brokerOpts(b, { clientId: 'h' + code + bi + randCode(4), connectTimeout: 8000 }));
       const n = { url: b.url, cl, ok: false };
@@ -1201,12 +1281,16 @@ async function startHost() {
     updNet();
   }
   function updNet() {
-    const ok = nets.filter(n => n && n.ok).length;
+    const ok = nets.filter(n => n && n.ok).length + (fbOk ? 1 : 0);
     const el = $('#net');
     if (location.protocol === 'file:') return;
     el.textContent = ok ? '' : '⏳ 접속 서버에 연결하는 중… (계속 이러면 인터넷 연결을 확인해 주세요)';
   }
   function sendTo(p, obj) {
+    if (p.net === 'fb') {
+      if (fb) quiet(fb.F.set(fb.F.ref(fb.F.db, `rooms/${fb.code}/s/${p.id}`), { ...obj, ts: Date.now() }));
+      return;
+    }
     const n = nets[p.net ?? 0];
     if (!n || !n.ok) return;
     try { n.cl.publish(TOPIC(code) + '/d/' + p.id, JSON.stringify(obj), { qos: 0 }); } catch (e) { }
@@ -1471,7 +1555,7 @@ function startController(code) {
   let cid = store('pe3d-cid');
   if (!cid) { cid = 'c' + randCode(10).toLowerCase() + Date.now().toString(36); store('pe3d-cid', cid); }
   let name = store('pe3d-name') || '';
-  let cl = null, netOk = false, hostSeen = false, lastHostMsg = 0, kickedOut = false, curG = null, last = {};
+  let cl = null, mqOk = false, fbS = null, via = null, started = false, hostSeen = false, lastHostMsg = 0, kickedOut = false, curG = null, last = {};
   let shakeOn = false, lastShake = 0;
 
   document.addEventListener('gesturestart', e => e.preventDefault());
@@ -1503,7 +1587,7 @@ function startController(code) {
     store('pe3d-name', name);
     joined = true;
     wakeLock();
-    if (netOk) sayHello();
+    if (fbS || mqOk) sayHello();
     if (!hostSeen) showMsg('선생님 화면과 연결하는 중…', '보통 몇 초면 연결돼요');
     ensureNet();
   };
@@ -1519,32 +1603,87 @@ function startController(code) {
   }
   function sayHello() { send({ t: 'hello', id: cid, name }); }
 
-  /* 연결: QR로 들어오자마자 (이름을 쓰는 동안) 미리 연결을 시작해 둠 */
-  async function ensureNet() {
-    if (cl || !code) return;
-    cl = 'loading';
+  /* 연결: QR로 들어오자마자 (이름을 쓰는 동안) 미리 연결을 시작해 둠
+     1순위 Firebase(싱가포르), 안 되면 MQTT 공개 서버 */
+  function ensureNet() {
+    if (started || !code) return;
+    started = true;
     setNet('⏳ 연결 준비 중…');
-    try { await loadScript(MQTT_URL, 'mqtt'); }
-    catch (e) {
-      cl = null;
-      setNet('⚠️ 인터넷 연결을 확인해 주세요');
-      if (joined) showMsg('연결할 수 없어요', '인터넷 연결을 확인하고 새로고침해 주세요');
-      return;
-    }
-    tryBroker(0);
-    // 주기적으로: 선생님 화면 찾기 / 연결 유지 신호
+    startFirebase();
+    // 9초 안에 선생님 화면을 못 찾으면 예비 서버(MQTT)도 같이 시도
+    setTimeout(() => { if (!hostSeen) startMqtt(); }, 9000);
     setInterval(() => {
-      if (kickedOut || !netOk) return;
+      if (kickedOut || !(fbS || mqOk)) return;
       const now = performance.now();
       if (!joined) { if (!hostSeen) send({ t: 'probe' }); return; }
       if (!curG) sayHello(); // 아직 선생님 화면에서 답이 없으면 다시 인사
       else send({ t: 'ping' });
-      if (curG && now - lastHostMsg > 7000) { banner.textContent = '선생님 화면과 연결을 확인하는 중…'; banner.classList.remove('hidden'); }
+      if (curG && now - lastHostMsg > 8000) { banner.textContent = '선생님 화면과 연결을 확인하는 중…'; banner.classList.remove('hidden'); }
     }, 2000);
+  }
+  function markHost(src) {
+    if (!via) via = src;
+    lastHostMsg = performance.now();
+    if (!hostSeen) { hostSeen = true; setNet('✅ 선생님 화면과 연결됐어요', true); }
+  }
+  async function startFirebase() {
+    try {
+      const F = await withTimeout(loadFirebase(), 9000);
+      const cred = await withTimeout(F.signInAnonymously(F.auth), 9000);
+      const uid = cred.user.uid;
+      const base = `rooms/${code}`;
+      const ctr = { sp: 0, ch: 0, th: 0, ca: 0 };
+      let hi = 0;
+      const sess = randCode(6);
+      const me = F.ref(F.db, `${base}/p/${uid}`);
+      fbS = {
+        send(o) {
+          switch (o.t) {
+            case 'hello':
+              hi++; ctr.sp = ctr.ch = ctr.th = ctr.ca = 0;
+              quiet(F.set(me, { n: name, hi, ss: sess + hi, on: true, x: 0, y: 0, pg: Date.now(), sp: 0, ch: 0, th: 0, ca: 0 })
+                .then(() => F.onDisconnect(F.ref(F.db, `${base}/p/${uid}/on`)).set(false)));
+              break;
+            case 'in': quiet(F.update(me, { x: o.x, y: o.y })); break;
+            case 'step': ctr.sp += o.n || 1; quiet(F.update(me, { sp: ctr.sp })); break;
+            case 'cheer': ctr.ch++; quiet(F.update(me, { ch: ctr.ch })); break;
+            case 'throw': ctr.th++; quiet(F.update(me, { th: ctr.th })); break;
+            case 'catch': ctr.ca++; quiet(F.update(me, { ca: ctr.ca })); break;
+            case 'ping': quiet(F.update(me, { pg: Date.now() })); break;
+          }
+        }
+      };
+      F.onValue(F.ref(F.db, `${base}/meta/on`), snap => {
+        if (snap.val() === true) { markHost('fb'); if (joined && !curG) sayHello(); }
+      }, () => { });
+      F.onValue(F.ref(F.db, `${base}/s/${uid}`), snap => { const v = snap.val(); if (v) onMsg(v, 'fb'); }, () => { });
+      let wasConnected = false;
+      F.onValue(F.ref(F.db, '.info/connected'), snap => {
+        const c = !!snap.val();
+        if (c && wasConnected === false && joined && hostSeen) sayHello(); // 다시 연결되면 다시 인사
+        wasConnected = c;
+      });
+      if (!hostSeen) setNet(`⏳ 선생님 화면 찾는 중… (방 코드 ${code})`);
+      if (joined) sayHello();
+    } catch (e) {
+      console.warn('firebase', e);
+      startMqtt();
+    }
+  }
+  async function startMqtt() {
+    if (cl) return;
+    cl = 'loading';
+    try { await loadScript(MQTT_URL, 'mqtt'); }
+    catch (e) {
+      cl = null;
+      if (!fbS) { setNet('⚠️ 인터넷 연결을 확인해 주세요'); if (joined) showMsg('연결할 수 없어요', '인터넷 연결을 확인하고 새로고침해 주세요'); }
+      return;
+    }
+    tryBroker(0);
   }
   function tryBroker(i) {
     const b = BROKERS[i % BROKERS.length];
-    setNet(`⏳ 접속 서버에 연결하는 중… (${i % BROKERS.length + 1}번 서버)`);
+    if (!hostSeen) setNet(`⏳ 예비 서버에 연결하는 중… (${i % BROKERS.length + 1}번)`);
     const c = mqtt.connect(b.url, brokerOpts(b, {
       clientId: 's' + cid.slice(-10) + randCode(4), connectTimeout: 6000,
       will: { topic: TOPIC(code) + '/up', payload: JSON.stringify({ c: cid, t: 'bye' }), qos: 0, retain: false }
@@ -1555,25 +1694,25 @@ function startController(code) {
     const failT = setTimeout(() => { if (!everOk) { try { c.end(true); } catch (e) { } tryBroker(i + 1); } }, 7000);
     c.on('connect', () => {
       everOk = true; clearTimeout(failT);
-      netOk = true;
+      mqOk = true;
       c.subscribe(TOPIC(code) + '/d/' + cid, { qos: 0 }, () => {
         if (!hostSeen) setNet(`⏳ 선생님 화면 찾는 중… (방 코드 ${code})`);
         if (joined) sayHello(); else send({ t: 'probe' });
       });
     });
-    c.on('close', () => { netOk = false; if (curG && !kickedOut) { banner.textContent = '연결이 끊겼어요. 다시 연결하는 중…'; banner.classList.remove('hidden'); } });
+    c.on('close', () => { mqOk = false; if (via === 'mq' && curG && !kickedOut) { banner.textContent = '연결이 끊겼어요. 다시 연결하는 중…'; banner.classList.remove('hidden'); } });
     c.on('error', () => { });
-    c.on('message', (topic, buf) => { let d; try { d = JSON.parse(buf.toString()); } catch (e) { return; } onMsg(d); });
+    c.on('message', (topic, buf) => { let d; try { d = JSON.parse(buf.toString()); } catch (e) { return; } onMsg(d, 'mq'); });
   }
   function send(o) {
-    if (!netOk || typeof cl !== 'object' || !cl) return;
-    o.c = cid;
-    try { cl.publish(TOPIC(code) + '/up', JSON.stringify(o), { qos: 0 }); } catch (e) { }
+    if (fbS && via !== 'mq') fbS.send(o);
+    if (mqOk && via !== 'fb' && typeof cl === 'object' && cl) {
+      try { cl.publish(TOPIC(code) + '/up', JSON.stringify({ ...o, c: cid }), { qos: 0 }); } catch (e) { }
+    }
   }
-  function onMsg(d) {
+  function onMsg(d, src) {
     if (!d || typeof d !== 'object') return;
-    lastHostMsg = performance.now();
-    if (!hostSeen) { hostSeen = true; setNet('✅ 선생님 화면과 연결됐어요', true); }
+    markHost(src);
     banner.classList.add('hidden');
     if (d.t === 'kicked') { kickedOut = true; showMsg('참가가 종료되었어요', '선생님께 말씀드려 주세요'); try { cl.end(true); } catch (e) { } return; }
     if (d.t === 'full') { kickedOut = true; showMsg('방이 꽉 찼어요', '최대 40명까지 들어올 수 있어요'); return; }
