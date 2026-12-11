@@ -34,7 +34,7 @@ button{font:inherit;cursor:pointer;border:0;color:inherit}
 #host{position:relative;width:100%;height:100%}
 #stage{position:absolute;inset:0}
 #stage canvas{display:block}
-#lobbyPanel{position:absolute;inset:3vh 2.5vw;display:grid;grid-template-columns:minmax(300px,38%) 1fr;gap:2vw;pointer-events:none}
+#lobbyPanel{position:absolute;inset:60px 2.5vw 3vh;display:grid;grid-template-columns:minmax(300px,38%) 1fr;gap:2vw;pointer-events:none}
 #lobbyPanel>*{pointer-events:auto}
 .qrCard,.side{background:rgba(15,23,42,.86);backdrop-filter:blur(8px);border-radius:24px;padding:2.4vh 1.6vw;box-shadow:0 20px 50px rgba(0,0,0,.35)}
 .qrCard{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.4vh;text-align:center}
@@ -182,6 +182,21 @@ button{font:inherit;cursor:pointer;border:0;color:inherit}
 .numBox{display:flex;align-items:center;gap:10px;font-weight:800}
 .numBox b{font-size:26px;min-width:44px;text-align:center;color:#fde047}
 .numBox .opt{width:44px;height:44px;font-size:22px;padding:0}
+
+/* 배경음악 */
+#bgmBtn{max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#bgmPanel{position:absolute;top:58px;right:14px;width:min(380px,90vw);max-height:76vh;overflow:auto;background:rgba(15,23,42,.95);border-radius:18px;padding:14px;z-index:8;display:flex;flex-direction:column;gap:10px;box-shadow:0 20px 50px rgba(0,0,0,.4)}
+.bgmHead{display:flex;align-items:center;gap:8px;font-size:18px}
+.bgmRow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.bgmRow input[type=range]{flex:1;min-width:90px;accent-color:#f97316}
+.fileBtn{background:#f97316;cursor:pointer}
+.bgmNowRow{font-weight:800;color:#fde047}
+#bgmList{list-style:none;display:flex;flex-direction:column;gap:4px;counter-reset:s}
+#bgmList li{counter-increment:s;display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:10px;background:#1e293b;cursor:pointer;font-weight:700}
+#bgmList li::before{content:counter(s);color:#64748b;width:20px;text-align:right}
+#bgmList li span{flex:1}
+#bgmList li.on{background:#7c2d12}
+#bgmList li .sm{padding:4px 10px}
 </style>
 </head>
 <body>
@@ -1487,6 +1502,118 @@ function nullStage() {
   return { syncAvatars: noop, buildLobby: noop, buildRelay: noop, buildDodge: noop, spawnText: noop, spawnRing: noop, avatarPos: () => null, update: noop, laneZ: () => 0 };
 }
 
+/* ---------- 배경음악 (교실 화면, 선생님 컴퓨터에만 저장) ---------- */
+// 기본 재생 순서 (파일 이름 기준). 목록에 없는 곡은 뒤에 이름순으로
+const BGM_ORDER = ['엘도라도', '구자욱_응원가', '구자욱_응원가_2', '디아즈_응원가', '최형우_응원가', '김영웅_응원가', '박승규_응원가', '이재현_응원가', '양준혁_응원가', '이승엽_응원가'];
+const bgmDB = {
+  open() {
+    return new Promise((res, rej) => {
+      const q = indexedDB.open('pe3d-bgm', 1);
+      q.onupgradeneeded = () => q.result.createObjectStore('songs', { keyPath: 'name' });
+      q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
+    });
+  },
+  async run(mode, fn) {
+    const db = await this.open();
+    return new Promise((res, rej) => {
+      const tx = db.transaction('songs', mode); const st = tx.objectStore('songs');
+      const q = fn(st); tx.oncomplete = () => res(q && q.result); tx.onerror = () => rej(tx.error);
+    });
+  },
+  all() { return this.run('readonly', st => st.getAll()); },
+  put(rec) { return this.run('readwrite', st => st.put(rec)); },
+  clear() { return this.run('readwrite', st => st.clear()); }
+};
+const bgmBase = n => n.normalize('NFC').replace(/\.[^.]+$/, '');
+const bgmRank = n => { const i = BGM_ORDER.indexOf(bgmBase(n)); return i < 0 ? 999 : i; };
+const bgm = {
+  list: [], idx: -1, audio: new Audio(), url: null, repeatOne: false, muted: false, duckLevel: 1, fade: 1, fadeTimer: null, duckTimer: null,
+  vol: (() => { const v = parseFloat(store('pe3d-vol')); return isFinite(v) ? v : 0.6; })(),
+  el: id => document.getElementById(id),
+  async init() {
+    const a = this.audio;
+    a.addEventListener('ended', () => this.repeatOne ? this.play(this.idx) : this.next());
+    a.addEventListener('play', () => this.ui()); a.addEventListener('pause', () => this.ui());
+    this.el('bgmBtn').onclick = () => this.el('bgmPanel').classList.toggle('hidden');
+    this.el('bgmClose').onclick = () => this.el('bgmPanel').classList.add('hidden');
+    this.el('bgmFile').onchange = e => this.add([...e.target.files]);
+    this.el('bgmClear').onclick = async () => { if (!confirm('불러온 음악을 모두 지울까요?')) return; this.stop(); this.list = []; this.idx = -1; try { await bgmDB.clear(); } catch (er) { } this.ui(); };
+    this.el('bgmPlay').onclick = () => { if (this.idx < 0) this.play(0); else if (a.paused) a.play().catch(() => { }); else a.pause(); };
+    this.el('bgmNext').onclick = () => this.next();
+    this.el('bgmPrev').onclick = () => this.play(this.idx <= 0 ? this.list.length - 1 : this.idx - 1);
+    this.el('bgmMode').onclick = () => { this.repeatOne = !this.repeatOne; this.ui(); };
+    this.el('bgmMute').onclick = () => { this.muted = !this.muted; this.apply(); this.ui(); };
+    const vol = this.el('bgmVol'); vol.value = this.vol;
+    vol.oninput = () => { this.vol = +vol.value; store('pe3d-vol', String(this.vol)); this.apply(); };
+    try { const recs = await bgmDB.all(); this.list = (recs || []).sort((x, y) => bgmRank(x.name) - bgmRank(y.name) || x.name.localeCompare(y.name)); } catch (er) { }
+    this.ui();
+    if (this.list.length) this.play(0); // 저장된 음악이 있으면 바로 재생
+  },
+  async add(files) {
+    for (const f of files) {
+      if (!f.type.startsWith('audio') && !/\.(mp3|m4a|wav|ogg|aac)$/i.test(f.name)) continue;
+      const rec = { name: f.name.normalize('NFC'), blob: f };
+      this.list = this.list.filter(x => x.name !== rec.name).concat(rec);
+      try { await bgmDB.put(rec); } catch (er) { }
+    }
+    const cur = this.list[this.idx]?.name;
+    this.list.sort((x, y) => bgmRank(x.name) - bgmRank(y.name) || x.name.localeCompare(y.name));
+    this.idx = cur ? this.list.findIndex(x => x.name === cur) : -1;
+    this.ui();
+    if (this.idx < 0 && this.list.length) this.play(0);
+  },
+  apply() { this.audio.volume = Math.max(0, Math.min(1, this.muted ? 0 : this.vol * this.duckLevel * this.fade)); },
+  fadeTo(target, ms, done) {
+    clearInterval(this.fadeTimer);
+    const start = this.fade, t0 = performance.now();
+    this.fadeTimer = setInterval(() => {
+      const k = Math.min(1, (performance.now() - t0) / ms);
+      this.fade = start + (target - start) * k; this.apply();
+      if (k >= 1) { clearInterval(this.fadeTimer); done && done(); }
+    }, 40);
+  },
+  play(i) {
+    if (!this.list.length) return;
+    i = ((i % this.list.length) + this.list.length) % this.list.length;
+    const start = () => {
+      if (this.url) URL.revokeObjectURL(this.url);
+      this.idx = i;
+      this.url = URL.createObjectURL(this.list[i].blob);
+      this.audio.src = this.url;
+      this.fade = 0; this.apply();
+      this.audio.play().catch(() => { });
+      this.fadeTo(1, 700);
+      this.ui();
+    };
+    if (!this.audio.paused && this.audio.src) this.fadeTo(0, 400, start); else start(); // 곡이 바뀔 때 자연스럽게
+  },
+  next() { this.play(this.idx + 1); },
+  stop() { this.audio.pause(); this.audio.removeAttribute('src'); },
+  duck(ms) {
+    // 카운트다운·호루라기가 잘 들리도록 잠깐 음악 줄이기
+    this.duckLevel = 0.3; this.apply();
+    clearTimeout(this.duckTimer);
+    this.duckTimer = setTimeout(() => { this.duckLevel = 1; this.apply(); }, ms);
+  },
+  title(n) { return bgmBase(n).replace(/_/g, ' '); },
+  ui() {
+    const playing = !this.audio.paused && this.idx >= 0;
+    const cur = this.list[this.idx];
+    this.el('bgmNow').textContent = cur ? (playing ? '' : '⏸ ') + this.title(cur.name) : '음악';
+    this.el('bgmTitle').textContent = cur ? (playing ? '▶ 지금: ' : '⏸ 멈춤: ') + this.title(cur.name) : (this.list.length ? '곡을 골라 주세요' : '불러온 음악이 없어요');
+    this.el('bgmPlay').textContent = playing ? '⏸' : '▶';
+    this.el('bgmMode').textContent = this.repeatOne ? '🔂 한 곡 반복' : '🔁 순서대로';
+    this.el('bgmMute').textContent = this.muted ? '🔇' : '🔊';
+    const ol = this.el('bgmList');
+    ol.innerHTML = '';
+    this.list.forEach((s, i) => {
+      const li = h('li', { class: i === this.idx ? 'on' : '' }, h('span', { text: this.title(s.name) }), h('button', { class: 'sm', text: i === this.idx && playing ? '🔊' : '▶' }));
+      li.onclick = () => this.play(i);
+      ol.append(li);
+    });
+  }
+};
+
 /* =====================================================================
    교실 화면 (호스트)
    ===================================================================== */
@@ -1522,7 +1649,23 @@ async function startHost() {
     <div id="hud" class="hidden"></div>
     <div id="center"></div>
     <div id="result" class="hidden"></div>
-    <div id="tools"><button id="toLobby" class="sm hidden">⏹ 그만하고 로비로</button><button id="fs" class="sm">⛶ 전체화면</button></div>
+    <div id="tools"><button id="bgmBtn" class="sm">🎵 <span id="bgmNow">음악</span></button><button id="toLobby" class="sm hidden">⏹ 그만하고 로비로</button><button id="fs" class="sm">⛶ 전체화면</button></div>
+    <div id="bgmPanel" class="hidden">
+      <div class="bgmHead"><b>🎵 배경음악</b><span class="sp"></span><button id="bgmClose" class="sm ghost">닫기</button></div>
+      <div class="bgmRow">
+        <label class="sm fileBtn">📂 음악 불러오기<input id="bgmFile" type="file" accept="audio/*" multiple hidden></label>
+        <button id="bgmClear" class="sm ghost">목록 비우기</button>
+      </div>
+      <div class="bgmNowRow"><span id="bgmTitle">불러온 음악이 없어요</span></div>
+      <div class="bgmRow">
+        <button id="bgmPrev" class="sm">⏮</button><button id="bgmPlay" class="sm">▶</button><button id="bgmNext" class="sm">⏭</button>
+        <button id="bgmMode" class="sm ghost">🔁 순서대로</button>
+        <button id="bgmMute" class="sm ghost">🔊</button>
+        <input id="bgmVol" type="range" min="0" max="1" step="0.05">
+      </div>
+      <ol id="bgmList"></ol>
+      <p class="hint">음악 파일은 이 컴퓨터의 브라우저에만 저장돼요. 인터넷(게임 사이트)에는 올라가지 않아요.</p>
+    </div>
     <div id="miniQR" class="hidden"><img alt=""><span></span></div>
   </div>`;
 
@@ -1883,7 +2026,7 @@ async function startHost() {
   function handleEvents(evs) {
     for (const e of evs) {
       switch (e.type) {
-        case 'beep': sfx.beep(); break;
+        case 'beep': sfx.beep(); bgm.duck(1300); break;
         case 'go': sfx.go(); goFlash = 0.9; break;
         case 'handoff': {
           sfx.pass();
@@ -1933,7 +2076,7 @@ async function startHost() {
           if (pos) stage.spawnText(e.time.toFixed(2) + '초', pos.x + 1, 2.6, pos.z, { scale: e.rank <= 3 ? 1 : 0.7, color: e.rank <= 3 ? '#fde047' : '#fff', life: 2 });
           break;
         }
-        case 'over': sfx.whistle(); setTimeout(showResult, 1200); break;
+        case 'over': sfx.whistle(); bgm.duck(2600); setTimeout(showResult, 1200); break;
       }
     }
   }
@@ -2009,6 +2152,7 @@ async function startHost() {
   // 접속 상태 표시를 주기적으로 갱신
   setInterval(() => { if (!sim) refreshLobby(); else stage.syncAvatars(players, teamColorOf); }, 3000);
   openNet();
+  bgm.init();
 }
 
 /* =====================================================================
