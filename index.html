@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#0f172a">
 <title>우리 반 3D 체육대회</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://0.peerjs.com">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" media="print" onload="this.media='all'">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;background:#0f172a;color:#f8fafc;font-family:Pretendard,"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;overflow:hidden}
@@ -28,6 +28,8 @@ button{font:inherit;cursor:pointer;border:0;color:inherit}
 .landing,.joinView{max-width:420px;margin:0 auto;height:100%;display:flex;flex-direction:column;justify-content:center;gap:14px;padding:24px;text-align:center}
 .landing h1,.joinView h1{font-size:28px;font-weight:900}
 .or{color:#64748b;font-size:14px;margin-top:10px}
+.netDot{font-size:14px;color:#94a3b8;min-height:1.4em}
+.netDot.ok{color:#4ade80;font-weight:700}
 
 /* ===== 교실 화면 ===== */
 #host{position:relative;width:100%;height:100%}
@@ -970,6 +972,19 @@ function cleanName(s) {
 }
 function baseURL() { return location.href.split('#')[0].split('?')[0]; }
 async function wakeLock() { try { await navigator.wakeLock?.request('screen'); } catch (e) { /* 지원 안 함 */ } }
+const PEER_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
+const QR_URL = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
+const _scripts = {};
+function loadScript(url, globalName) {
+  if (globalName && typeof window[globalName] !== 'undefined') return Promise.resolve();
+  return _scripts[url] || (_scripts[url] = new Promise((res, rej) => {
+    const sc = document.createElement('script');
+    sc.src = url; sc.async = true;
+    sc.onload = res;
+    sc.onerror = () => { delete _scripts[url]; rej(new Error('load ' + url)); };
+    document.head.append(sc);
+  }));
+}
 const HAS_TOUCH = 'ontouchstart' in window;
 // 아이폰은 pointer 이벤트로 빠르게 연타하면 일부 터치를 '두 번 탭 확대'로 먹어버려서, 터치 기기에서는 touchstart를 직접 사용
 function onTap(el, fn) {
@@ -1055,9 +1070,11 @@ async function startHost() {
     <div id="miniQR" class="hidden"><img alt=""><span></span></div>
   </div>`;
 
+  const libs = Promise.allSettled([loadScript(PEER_URL, 'Peer'), loadScript(QR_URL, 'qrcode')]);
   let THREE;
   try { THREE = await import(THREE_URL); }
   catch (e) { $('#net').textContent = '3D 엔진을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.'; return; }
+  await libs;
   const stage = new Stage(THREE, $('#stage'));
   wakeLock();
 
@@ -1067,7 +1084,7 @@ async function startHost() {
   let botN = 0, lastPush = 0, overShown = false, goFlash = 0;
 
   const RULES = {
-    relay: '왕복 이어달리기! 내 차례가 되면 폰이 진동해요. <b>왼발·오른발 버튼을 번갈아</b> 누르거나 <b>폰을 꼭 쥐고 제자리 뛰기</b>를 하면 빨리 달려요. 차례가 아닌 친구는 <b>응원</b>하면 우리 팀이 조금 빨라져요!',
+    relay: '왕복 이어달리기! 내 차례가 되면 폰이 진동해요. <b>왼발·오른발 버튼을 양손으로 빠르게</b> 두드리거나 <b>폰을 꼭 쥐고 제자리 뛰기</b>를 하면 빨리 달려요. 차례가 아닌 친구는 <b>응원</b>하면 우리 팀이 조금 빨라져요!',
     dodge: '두 팀 피구! 조이스틱으로 움직이고, 공 가까이 가면 자동으로 주워요. <b>던지기</b>는 가까운 상대를 자동 조준해요. 공이 날아올 때 <b>잡기</b>를 누르면 받아낼 수 있어요. 맞으면 외야로! 외야에서 상대를 맞히면 <b>부활</b>해요.'
   };
   const colorOf = id => {
@@ -1435,13 +1452,21 @@ function startController(code) {
     nameIn, joinBtn,
     h('p', { class: 'muted', text: '참가하면 교실 화면에 내 캐릭터가 나타나요' }));
   root.append(joinView);
+  const netDot = h('p', { class: 'netDot' });
+  joinView.append(netDot);
+  function setNet(t, ok) { netDot.textContent = t; netDot.classList.toggle('ok', !!ok); }
+  let joined = false;
+
   const join = () => {
     name = cleanName(nameIn.value);
     if (!nameIn.value.trim()) { nameIn.focus(); return; }
-    if (!code) { code = codeIn.value.trim().toUpperCase(); if (code.length !== 5) { codeIn.focus(); return; } }
+    if (!code) { code = codeIn.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, ''); if (code.length !== 5) { codeIn.focus(); return; } }
     store('pe3d-name', name);
+    joined = true;
     wakeLock();
-    connect();
+    if (conn && conn.open) sayHello();
+    else showMsg('선생님 화면과 연결하는 중…', '보통 몇 초면 연결돼요');
+    ensurePeer();
   };
   joinBtn.onclick = join;
   nameIn.addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
@@ -1453,41 +1478,57 @@ function startController(code) {
     root.innerHTML = '';
     root.append(h('div', { class: 'joinView' }, h('div', { class: 'logo', text: '⏳' }), h('h2', { text: title }), h('p', { class: 'muted', text: sub || '' })));
   }
+  function sayHello() { send({ t: 'hello', id: cid, name }); }
 
-  /* 연결 */
-  function connect() {
-    showMsg('연결하는 중…', '잠깐만 기다려 주세요');
-    if (typeof Peer === 'undefined') { showMsg('연결할 수 없어요', '인터넷 연결을 확인하고 새로고침해 주세요'); return; }
+  /* 연결: QR로 들어오자마자 (이름을 쓰는 동안) 미리 연결을 시작해 둠 */
+  async function ensurePeer() {
+    if (peer || !code) return;
+    peer = 'loading';
+    setNet('⏳ 연결 준비 중…');
+    try { await loadScript(PEER_URL, 'Peer'); }
+    catch (e) {
+      peer = null;
+      setNet('⚠️ 인터넷 연결을 확인해 주세요');
+      if (joined) showMsg('연결할 수 없어요', '인터넷 연결을 확인하고 새로고침해 주세요');
+      return;
+    }
     peer = new Peer({ debug: 1 });
-    peer.on('open', dial);
-    peer.on('disconnected', () => setTimeout(() => { if (!peer.destroyed) peer.reconnect(); }, 1000));
+    peer.on('open', () => { setNet('⏳ 선생님 화면 찾는 중…'); dial(); });
+    peer.on('disconnected', () => setTimeout(() => { if (!peer.destroyed) { try { peer.reconnect(); } catch (e) { } } }, 1000));
     peer.on('error', err => {
       if (err.type === 'peer-unavailable') {
-        if (curG) banner.textContent = '선생님 화면과 다시 연결하는 중…';
-        else showMsg('방을 찾고 있어요…', `방 코드 ${code} — 선생님 화면이 켜져 있는지 확인해 주세요`);
-        scheduleDial(2500);
-      } else if (!curG) showMsg('연결이 불안정해요', '잠시 후 자동으로 다시 시도해요 (' + err.type + ')');
+        setNet(`⏳ 선생님 화면을 기다리는 중… (방 코드 ${code})`);
+        if (curG) { banner.textContent = '선생님 화면과 다시 연결하는 중…'; banner.classList.remove('hidden'); }
+        else if (joined) showMsg('방을 찾고 있어요…', `방 코드 ${code} — 선생님 화면이 켜져 있는지 확인해 주세요`);
+        scheduleDial(2000);
+      } else {
+        setNet('⚠️ 연결이 불안정해요. 다시 시도하는 중…');
+        scheduleDial(3000);
+      }
     });
   }
   function scheduleDial(ms) { clearTimeout(dialTimer); dialTimer = setTimeout(dial, ms); }
   function dial() {
-    if (kickedOut) return;
-    if (!peer || peer.destroyed) return;
-    if (peer.disconnected) { try { peer.reconnect(); } catch (e) { } scheduleDial(1500); return; }
+    if (kickedOut || !peer || typeof peer === 'string' || peer.destroyed) return;
+    if (peer.disconnected || !peer.open) { try { peer.reconnect(); } catch (e) { } scheduleDial(1500); return; }
+    if (conn) { const old = conn; conn = null; try { old.close(); } catch (e) { } }
     const c = peer.connect(PREFIX + code, { serialization: 'json', reliable: true });
     conn = c;
     c.on('open', () => {
+      if (c !== conn) return;
       clearTimeout(dialTimer);
-      c.send({ t: 'hello', id: cid, name });
+      setNet('✅ 선생님 화면과 연결됐어요', true);
       banner.classList.add('hidden');
+      if (joined) sayHello();
     });
-    c.on('data', onMsg);
+    c.on('data', d => { if (c === conn) onMsg(d); });
     c.on('close', () => {
       if (c !== conn || kickedOut) return;
       if (curG) { banner.textContent = '연결이 끊겼어요. 다시 연결하는 중…'; banner.classList.remove('hidden'); }
-      scheduleDial(1500);
+      scheduleDial(1000);
     });
-    scheduleDial(8000); // 응답이 없으면 재시도
+    // 느린 네트워크(학교 와이파이 등)는 연결에 시간이 걸리므로 충분히 기다린 뒤에만 다시 시도
+    scheduleDial(20000);
   }
   function send(o) { if (conn && conn.open) { try { conn.send(o); } catch (e) { } } }
   function onMsg(d) {
@@ -1714,6 +1755,7 @@ function startController(code) {
     } else D.result.classList.add('hidden');
   }
 
+  ensurePeer();
   if (code && name) join();
 }
 
