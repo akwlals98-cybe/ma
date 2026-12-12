@@ -350,6 +350,8 @@ button{font:inherit;cursor:pointer;border:0;color:inherit}
 .swArms{display:grid;grid-template-columns:1fr 84px 1fr;gap:8px;flex:1;min-height:200px;margin:8px}
 .armBtn{font-size:26px;font-weight:900;border:0;border-radius:22px;color:#fff;background:#0ea5e9;box-shadow:0 7px 0 rgba(0,0,0,.3);touch-action:manipulation}
 .breathBtn{font-size:20px;font-weight:900;border:0;border-radius:22px;color:#0f172a;background:#a5f3fc;box-shadow:0 7px 0 rgba(0,0,0,.3);touch-action:manipulation}
+
+#sndBtn{position:fixed;left:8px;bottom:14px;z-index:85;width:40px;height:40px;border-radius:50%;border:0;background:rgba(15,23,42,.7);color:#fff;font-size:18px}
 </style>
 </head>
 <body>
@@ -3396,6 +3398,10 @@ class Stage {
       sp++;
     }
 
+    // 소리용: 지금 뛰고 있는 정도 / 헤엄치는 정도의 합
+    let rs = 0, ss = 0;
+    for (const tg of targets.values()) { if (!tg || !tg.run) continue; if (tg.swim) ss += tg.run; else if (tg.run > 0.8) rs += tg.run; }
+    this.runSum = rs; this.swimSum = ss;
     for (const [id, av] of this.avatars) {
       const tg = targets.get(id);
       if (!tg) continue;
@@ -3671,7 +3677,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1213-0026';
+const BUILD = '1213-0043';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -3699,13 +3705,63 @@ try { window.speechSynthesis && speechSynthesis.getVoices(); speechSynthesis.onv
 const sfx = {
   ctx: null,
   init() { try { this.ctx = this.ctx || new (window.AudioContext || window.webkitAudioContext)(); this.ctx.resume?.(); } catch (e) { } },
+  muted: false,
+  dest() { const c = this.ctx; if (!this.master) { this.master = c.createGain(); this.master.connect(c.destination); } this.master.gain.value = this.muted ? 0 : 1; return this.master; },
+  setMute(m) { this.muted = m; if (this.master) this.master.gain.value = m ? 0 : 1; },
+  wnoise() { // 길게 반복할 수 있는 잡음 (물소리·바람)
+    const c = this.ctx;
+    if (!this.wbuf) { const b = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; this.wbuf = b; }
+    const s = c.createBufferSource(); s.buffer = this.wbuf; return s;
+  },
+  burst(f0, f1, q, v, d, type = 'bandpass', delay = 0) { // 짧은 잡음 소리 (첨벙·발소리·총소리의 재료)
+    const c = this.ctx; if (!c) return;
+    const t0 = c.currentTime + delay, s = this.wnoise();
+    const fl = c.createBiquadFilter(); fl.type = type; fl.Q.value = q;
+    fl.frequency.setValueAtTime(f0, t0); fl.frequency.exponentialRampToValueAtTime(Math.max(40, f1), t0 + d);
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(v, t0 + Math.min(0.012, d / 4)); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+    s.connect(fl).connect(g).connect(this.dest()); s.start(t0, Math.random() * 1.5); s.stop(t0 + d + 0.05);
+  },
+  // 발소리: 낮게 툭 (트랙 위를 달리는 느낌)
+  step(v = 1) { this.burst(700 + Math.random() * 500, 180, 1.2, 0.5 * v * (0.7 + Math.random() * 0.5), 0.06); },
+  // 출발 총성 "탕!"
+  pistol() { this.burst(3000, 400, 0.6, 0.9, 0.22, 'lowpass'); this.burst(1800, 800, 0.8, 0.5, 0.5, 'bandpass', 0.02); this.tone(90, 0.25, 'sine', 0.35); },
+  // 물 첨벙 (size 0~1: 클수록 크고 낮게)
+  splash(size = 0.4, delay = 0) {
+    const s = Math.max(0.1, Math.min(1, size));
+    this.burst(2600 - s * 1200, 500 - s * 200, 0.8, 0.12 + s * 0.45, 0.12 + s * 0.45, 'bandpass', delay);
+    this.burst(5200, 1800, 0.6, 0.05 + s * 0.12, 0.08 + s * 0.2, 'highpass', delay + 0.02);
+  },
+  // 숨쉬기 "뽀글"
+  bubble() { const c = this.ctx; if (!c) return; for (let i = 0; i < 3; i++) { const t0 = c.currentTime + i * 0.07, o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(300 + i * 90, t0); o.frequency.exponentialRampToValueAtTime(900 + i * 150, t0 + 0.08); g.gain.setValueAtTime(0.12, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.1); o.connect(g).connect(this.dest()); o.start(t0); o.stop(t0 + 0.12); } },
+  // 허들 부딪힘 "깡!"
+  clank() { this.tone(820, 0.3, 'triangle', 0.18); this.tone(1330, 0.22, 'triangle', 0.1); this.burst(4000, 1500, 1, 0.25, 0.08, 'bandpass'); },
+  // 결승 "띵~"
+  ding() { this.tone(1568, 0.5, 'sine', 0.16); this.tone(2093, 0.6, 'sine', 0.08, 0.06); },
+  swoosh() { this.burst(400, 2200, 0.9, 0.7, 0.25, 'bandpass'); },
+  // 배경 소리: 경기장 웅성거림 + (수영장) 물결 소리
+  ambient(kind) {
+    this.stopAmbient(); const c = this.ctx; if (!c || !kind) return;
+    const nodes = [];
+    if (kind === 'pool') {
+      const s = this.wnoise(); s.loop = true;
+      const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 650; f.Q.value = 0.6;
+      const g = c.createGain(); g.gain.value = 0.05;
+      const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = 0.23; lg.gain.value = 0.035; lfo.connect(lg).connect(g.gain); lfo.start();
+      const lfo2 = c.createOscillator(), lg2 = c.createGain(); lfo2.frequency.value = 0.11; lg2.gain.value = 260; lfo2.connect(lg2).connect(f.frequency); lfo2.start();
+      s.connect(f).connect(g).connect(this.dest()); s.start();
+      nodes.push(s, lfo, lfo2);
+    }
+    this.amb = nodes;
+    crowd.loop(kind === 'pool' ? 0.12 : 0.16);
+  },
+  stopAmbient() { for (const n of this.amb || []) { try { n.stop(); } catch (e) { } } this.amb = []; crowd.loop(0); },
   tone(f, d = 0.12, type = 'sine', v = 0.15, delay = 0) {
     const c = this.ctx; if (!c) return;
     const t0 = c.currentTime + delay;
     const o = c.createOscillator(), g = c.createGain();
     o.type = type; o.frequency.setValueAtTime(f, t0);
     g.gain.setValueAtTime(v, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + d);
-    o.connect(g).connect(c.destination); o.start(t0); o.stop(t0 + d + 0.02);
+    o.connect(g).connect(this.dest()); o.start(t0); o.stop(t0 + d + 0.02);
   },
   beep() { this.tone(660, 0.18, 'square', 0.08); },
   go() { this.tone(990, 0.5, 'square', 0.1); },
@@ -3723,7 +3779,7 @@ const sfx = {
     const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = big ? 2600 : 2000; bp.Q.value = 1.2;
     const g = c.createGain();
     g.gain.setValueAtTime(big ? 0.9 : 0.6, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + (big ? 0.2 : 0.12));
-    src.connect(bp).connect(g).connect(c.destination); src.start(t0); src.stop(t0 + 0.3);
+    src.connect(bp).connect(g).connect(this.dest()); src.start(t0); src.stop(t0 + 0.3);
     this.tone(big ? 1450 : 1150, 0.09, 'triangle', 0.22);
     this.tone(big ? 95 : 120, 0.14, 'sine', 0.35);
     if (big) this.tone(1900, 0.18, 'sine', 0.08, 0.02);
@@ -3748,7 +3804,7 @@ const sfx = {
       const gg = c.createGain(); gg.gain.value = g * 1.6;
       hp.connect(bp).connect(gg).connect(out);
     }
-    out.connect(c.destination);
+    out.connect(this.dest());
     src.start(t0, Math.random() * 2); src.stop(t0 + dur + 0.1);
     if (claps) {
       const n = Math.floor(dur * 14);
@@ -3757,7 +3813,7 @@ const sfx = {
         s2.playbackRate.value = 1.6 + Math.random() * 0.8;
         const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1200 + Math.random() * 1400; bp.Q.value = 1.5;
         const g = c.createGain(); g.gain.setValueAtTime(level * (0.25 + Math.random() * 0.35), at); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.06);
-        s2.connect(bp).connect(g).connect(c.destination); s2.start(at); s2.stop(at + 0.08);
+        s2.connect(bp).connect(g).connect(this.dest()); s2.start(at); s2.stop(at + 0.08);
       }
     }
   },
@@ -3767,11 +3823,11 @@ const sfx = {
     const t0 = c.currentTime, src = this.noise(); src.playbackRate.value = strong ? 0.9 : 0.75;
     const lp = c.createBiquadFilter(); lp.type = 'bandpass'; lp.frequency.value = strong ? 900 : 650; lp.Q.value = 0.9;
     const g = c.createGain(); g.gain.setValueAtTime(strong ? 1.0 : 0.6, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.09);
-    src.connect(lp).connect(g).connect(c.destination); src.start(t0); src.stop(t0 + 0.12);
+    src.connect(lp).connect(g).connect(this.dest()); src.start(t0); src.stop(t0 + 0.12);
     const o = c.createOscillator(), og = c.createGain(); o.type = 'sine';
     o.frequency.setValueAtTime(strong ? 210 : 170, t0); o.frequency.exponentialRampToValueAtTime(70, t0 + 0.1);
     og.gain.setValueAtTime(strong ? 0.6 : 0.4, t0); og.gain.exponentialRampToValueAtTime(0.001, t0 + 0.12);
-    o.connect(og).connect(c.destination); o.start(t0); o.stop(t0 + 0.14);
+    o.connect(og).connect(this.dest()); o.start(t0); o.stop(t0 + 0.14);
   },
   // 심판 콜: 브라우저 음성(한국어)으로 외치기. 한국어 음성이 없으면 신호음
   umpire(text, hot) {
@@ -3796,7 +3852,7 @@ const sfx = {
     const t0 = c.currentTime, src = this.noise(); src.playbackRate.value = 0.5;
     const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 700;
     const g = c.createGain(); g.gain.setValueAtTime(0.5, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.55);
-    src.connect(f).connect(g).connect(c.destination); src.start(t0); src.stop(t0 + 0.6);
+    src.connect(f).connect(g).connect(this.dest()); src.start(t0); src.stop(t0 + 0.6);
     this.tone(70, 0.3, 'sine', 0.3);
   },
   // 헛스윙 "휙"
@@ -3806,7 +3862,7 @@ const sfx = {
     const f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.8;
     f.frequency.setValueAtTime(400, t0); f.frequency.exponentialRampToValueAtTime(1600, t0 + 0.2);
     const g = c.createGain(); g.gain.setValueAtTime(0.001, t0); g.gain.linearRampToValueAtTime(0.35, t0 + 0.08); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.3);
-    src.connect(f).connect(g).connect(c.destination); src.start(t0); src.stop(t0 + 0.4);
+    src.connect(f).connect(g).connect(this.dest()); src.start(t0); src.stop(t0 + 0.4);
   },
   catch() { this.tone(880, 0.1, 'sine', 0.15); this.tone(1320, 0.18, 'sine', 0.15, 0.1); },
   pass() { this.tone(520, 0.1, 'triangle', 0.15); this.tone(780, 0.14, 'triangle', 0.15, 0.08); },
@@ -3884,8 +3940,15 @@ const crowd = {
     a.addEventListener('error', () => { this.ok = false; }, { once: true });
     a.load(); this.pre = a;
   },
+  loop(vol) { // 낮은 소리로 계속 깔리는 관중 웅성거림
+    if (!vol) { if (this.loopEl) { this.loopEl.pause(); this.loopEl = null; } return; }
+    if (sfx.muted || !this.ok) return;
+    if (!this.loopEl) { this.loopEl = new Audio(this.src); this.loopEl.loop = true; this.loopEl.play().catch(() => { }); }
+    try { this.loopEl.volume = vol; } catch (e) { }
+  },
   // kind: single / double / k / hr
   play(kind) {
+    if (sfx.muted) return;
     if (!this.ok) { const m = { single: [0.4, 2.4, 0], double: [0.5, 3, 1], k: [0.5, 3, 1], hr: [0.7, 5.5, 1] }[kind] || [0.4, 2.4, 0]; sfx.crowd(...m); return; }
     const [vol, dur] = { single: [0.55, 3], double: [0.75, 4], k: [0.75, 3.5], hr: [1, 9] }[kind] || [0.6, 3];
     const a = new Audio(this.src);
@@ -4208,7 +4271,7 @@ async function startHost() {
   $('#addBots').onclick = () => { for (let i = 0; i < 5; i++) { botN++; players.set('bot' + botN, { id: 'bot' + botN, name: '봇' + botN, bot: true, num: ++numCounter, look: randomLook() }); } refreshLobby(); };
   $('#clearBots').onclick = () => { for (const p of [...players.values()]) if (p.bot) players.delete(p.id); refreshLobby(); };
   $('#startBtn').onclick = () => startGame(mode);
-  let paused = false, introEl = null;
+  let paused = false, introEl = null, stepAcc = 0;
   const pauseOv = h('div', { id: 'pauseOv', class: 'hidden' }, h('div', { class: 'pBig', text: '⏸ 잠깐 멈춤' }), h('div', { class: 'pSub', text: '선생님 설명을 들어요 👂' }),
     h('button', { class: 'big', text: '▶ 계속하기', onclick: () => setPause(false) }));
   document.body.append(pauseOv);
@@ -4493,6 +4556,7 @@ async function startHost() {
     sim = m === 'relay' ? new RelaySim(ids, teamCount, assign) : m === 'sprint' ? new SprintMeet(ids, sprintMode, sprintKind === 'hurdle') : m === 'swim' ? new SprintMeet(ids, sprintMode, false, 'swim') : m === 'chase' ? new ChaseSim(ids, assign) : m === 'baseball' ? new BaseballSim(ids, 3, assign) : m === 'tug' ? new TugSim(ids, assign) : new DodgeSim(ids, assign);
     if (m === 'sprint' && sprintMode === 'heats' && sim.mode !== 'heats') alert('예선은 6명 이상일 때 할 수 있어요. 이번엔 다 같이 뛰어요!');
     overShown = false;
+    sfx.ambient(m === 'swim' ? 'pool' : (m === 'sprint' || m === 'relay') ? 'track' : null);
     if (m === 'relay') stage.buildRelay(sim); else if (m === 'sprint') stage.buildSprint(sim); else if (m === 'baseball') stage.buildBaseball(sim); else if (m === 'tug') stage.buildTug(sim); else if (m === 'chase') stage.buildChase(sim); else if (m === 'swim') stage.buildSwim(sim); else stage.buildDodge(sim);
     stage.syncAvatars(players, teamColorOf);
     $('#lobbyPanel').classList.add('hidden');
@@ -4510,6 +4574,7 @@ async function startHost() {
     $('#lobbyPanel').classList.remove('hidden');
     $('#result').classList.add('hidden');
     $('#hud').classList.add('hidden');
+    sfx.stopAmbient();
     $('#toLobby').classList.add('hidden'); $('#pauseBtn').classList.add('hidden'); if (paused) setPause(false); introEl?.remove(); introEl = null;
     $('#miniQR').classList.add('hidden');
     $('#center').textContent = '';
@@ -4658,7 +4723,7 @@ async function startHost() {
     for (const e of evs) {
       switch (e.type) {
         case 'beep': sfx.beep(); bgm.duck(1300); break;
-        case 'go': sfx.go(); goFlash = 0.9; break;
+        case 'go': if (sim.type === 'sprint' || sim.type === 'relay') sfx.pistol(); else sfx.go(); goFlash = 0.9; break;
         case 'handoff': {
           sfx.pass();
           const pos = stage.avatarPos(e.to);
@@ -4734,6 +4799,8 @@ async function startHost() {
         case 'pitcherChange': { const pl = players.get(e.id); bbMsg = `투수 교체: ${pl ? pl.name : ''}`; bbMsgT = 1.6; break; }
         case 'sfinish': {
           sfx.tone(e.rank <= 3 ? 1200 : 900, 0.12, 'triangle', 0.1);
+          if (sim.type === 'swim') sfx.splash(0.6);
+          if (e.rank === 1) { crowd.play('single'); bgm.duck(2500); }
           const pos = stage.avatarPos(e.id);
           if (pos) stage.spawnText(e.time.toFixed(2) + '초', pos.x + 1, 2.6, pos.z, { scale: e.rank <= 3 ? 1 : 0.7, color: e.rank <= 3 ? '#fde047' : '#fff', life: 2 });
           break;
@@ -4747,11 +4814,11 @@ async function startHost() {
         }
         case 'tag': { sfx.tone(300, 0.2, 'sawtooth', 0.09); const pp = players.get(e.thief); bbMsg = `🚨 ${pp ? pp.name : '도둑'} 체포!`; bbMsgT = 1.4; const pos = stage.avatarPos?.(e.thief); if (pos) stage.spawnRing?.(pos.x, pos.z, '#1d4ed8'); break; }
         case 'rescue': { sfx.tone(660, 0.12, 'triangle', 0.1); sfx.tone(880, 0.16, 'triangle', 0.1, 0.12); const a = players.get(e.by), b = players.get(e.freed); bbMsg = `🔓 ${a ? a.name : ''} → ${b ? b.name : ''} 구출!`; bbMsgT = 1.6; break; }
-        case 'hurdleHit': sfx.tone(140, 0.15, 'square', 0.06); break;
+        case 'hurdleHit': sfx.clank(); break;
         case 'swimReady': bbMsg = '준비…'; bbMsgT = 2.2; sfx.umpire('준비', false); break;
         case 'swimSet': bbMsg = '차렷!'; bbMsgT = 3.5; sfx.umpire('차렷', false); break;
         case 'falseStart': { const pp = players.get(e.id); bbMsg = `⚠️ ${pp ? pp.name : ''} 부정 출발!`; bbMsgT = 1.5; sfx.tone(200, 0.3, 'sawtooth', 0.08); break; }
-        case 'dive': sfx.tone(260, 0.08, 'sine', 0.06); break;
+        case 'dive': sfx.splash(0.9, 0.32); break;
         case 'roundStart': bbMsg = `${e.round}판 준비!`; bbMsgT = 1.5; break;
         case 'heatDone': {
           sfx.whistle();
@@ -4863,6 +4930,16 @@ async function startHost() {
       handleEvents(sim.drain());
     }
     if (paused) bgm.duck(400);
+    // 발소리·물소리 (뛰는 사람 수와 속도만큼)
+    if (sim && !paused && sim.phase !== 'done') {
+      if (sim.type === 'sprint' || sim.type === 'relay' || sim.type === 'chase' || sim.type === 'dodge') {
+        stepAcc += dt * Math.min(18, (stage.runSum || 0) * 0.42);
+        while (stepAcc >= 1) { stepAcc -= 1; sfx.step(0.8 + Math.random() * 0.4); }
+      } else if (sim.type === 'swim') {
+        stepAcc += dt * Math.min(14, (stage.swimSum || 0) * 0.85);
+        while (stepAcc >= 1) { stepAcc -= 1; sfx.splash(0.15 + Math.random() * 0.25); }
+      }
+    }
     if ((sim?.type === 'sprint' || sim?.type === 'swim') && sim.phase === 'intro') showIntro();
     stage.update(paused ? 0 : dt, sim, players);
     updateHud();
@@ -5149,7 +5226,24 @@ function startController(code) {
 
   const pOv = h('div', { id: 'pauseOv', class: 'phone hidden' }, h('div', { class: 'pBig', text: '⏸ 잠깐 멈춤' }), h('div', { class: 'pSub', text: '선생님 설명을 들어요 👂' }));
   document.body.append(pOv);
+  // 폰 효과음 (상태가 바뀔 때)
+  function phoneSfx(s, p) {
+    if (!p || s.g !== p.g) return;
+    if (s.count && s.count !== p.count) sfx.beep();
+    if (s.g === 'sprint') { if (s.sub === 'race' && p.sub !== 'race') sfx.pistol(); if (s.fin && !p.fin) sfx.ding(); if (s.stun && !p.stun) sfx.clank(); }
+    if (s.g === 'relay') { if (s.role === 'running' && p.role !== 'running') sfx.pistol(); }
+    if (s.g === 'swim') { if (s.sub === 'block' && p.sub !== 'block') sfx.go(); if (s.fs && !p.fs) sfx.tone(200, 0.35, 'sawtooth', 0.08); if (s.fin && !p.fin) { sfx.splash(0.6); sfx.ding(); } }
+    if (s.g === 'chase') { if (s.sub === 'play' && p.sub !== 'play') sfx.go(); if (s.jail && !p.jail) sfx.tone(220, 0.35, 'sawtooth', 0.08); if (!s.jail && p.jail) sfx.ding(); }
+    if (s.g === 'tug') { if (s.sub === 'pull' && p.sub !== 'pull') sfx.go(); if (s.yc && !p.yc) sfx.tone(523, 0.1, 'square', 0.05); if (s.rw > 0 && p.rw === undefined) sfx.ding(); }
+    if (s.g === 'dodge' || s.g === 'relay') { if (s.sub === 'play' && p.sub !== 'play') sfx.go(); }
+    if (s.win > 0 && !(p.win > 0)) sfx.fanfare();
+  }
+  const sndBtn = h('button', { id: 'sndBtn', text: '🔊' });
+  try { if (localStorage.getItem('pe3d-mute') === '1') { sfx.setMute(true); sndBtn.textContent = '🔇'; } } catch (e) { }
+  sndBtn.addEventListener('click', () => { sfx.init(); sfx.setMute(!sfx.muted); sndBtn.textContent = sfx.muted ? '🔇' : '🔊'; try { localStorage.setItem('pe3d-mute', sfx.muted ? '1' : '0'); } catch (e) { } if (!sfx.muted) sfx.ding(); });
+  document.body.append(sndBtn);
   function render(s) {
+    try { phoneSfx(s, last); } catch (e) { }
     pOv.classList.toggle('hidden', !s.paused);
     if (s.g !== curG) { curG = s.g; window.__curG = curG; build(s.g); }
     pv.show(s.g !== 'lobby' && !!s.g);
@@ -5246,21 +5340,21 @@ function startController(code) {
     SW.o2 = h('div', { class: 'o2Bar' }, h('span', { text: '🫧 산소' }), h('i'));
     SW.dive = onTap(h('button', { class: 'diveBtn', text: '🏊 다이빙!' }), () => {
       if (!last || last.g !== 'swim') return;
-      send({ t: 'dive' }); buzz(30); popAnim(SW.dive);
+      send({ t: 'dive' }); buzz(30); popAnim(SW.dive); if (last.sub === 'block') sfx.splash(0.9, 0.3);
     });
     const arm = side => () => {
       if (!last || last.sub !== 'swim') return;
       const btn = side ? SW.r : SW.l;
       popAnim(btn);
-      if (SW.lastArm === side) { send({ t: 'bad' }); buzz([60, 40, 60]); SW.warnT = performance.now(); SW.sub.textContent = '💦 첨벙! 왼팔·오른팔을 번갈아 저어요'; }
-      else step();
+      if (SW.lastArm === side) { send({ t: 'bad' }); buzz([60, 40, 60]); sfx.splash(0.8); SW.warnT = performance.now(); SW.sub.textContent = '💦 첨벙! 왼팔·오른팔을 번갈아 저어요'; }
+      else { step(); sfx.splash(0.2 + Math.random() * 0.15); }
       SW.lastArm = side;
     };
     SW.l = onTap(h('button', { class: 'armBtn', text: '🫲 왼팔' }), arm(0));
     SW.r = onTap(h('button', { class: 'armBtn', text: '오른팔 🫱' }), arm(1));
     SW.br = onTap(h('button', { class: 'breathBtn', text: '🫧 숨' }), () => {
       if (!last || last.sub !== 'swim') return;
-      send({ t: 'breath' }); buzz(20); popAnim(SW.br);
+      send({ t: 'breath' }); buzz(20); popAnim(SW.br); sfx.bubble();
     });
     SW.arms = h('div', { class: 'swArms' }, SW.l, SW.br, SW.r);
     view.append(SW.tag, SW.clock, SW.title, SW.sub, SW.bar, SW.o2, SW.dive, SW.arms);
@@ -5307,7 +5401,7 @@ function startController(code) {
     CS.msg = h('div', { class: 'chaseMsg' });
     view.append(CS.top, CS.msg, h('div', { class: 'dMain' }, pad, h('div', { class: 'acts' }, CS.dash)));
     attachJoystick(pad, base, knob, 'chase');
-    onTap(CS.dash, () => { send({ t: 'dash' }); buzz(30); popAnim(CS.dash); });
+    onTap(CS.dash, () => { send({ t: 'dash' }); buzz(30); popAnim(CS.dash); sfx.swoosh(); });
   }
   function updChase(s) {
     if (!CS) return;
@@ -5377,7 +5471,7 @@ function startController(code) {
     let n = 0;
     const pull = () => {
       if (!last || last.sub !== 'pull') return;
-      n++; step(); popAnim(TG.btn);
+      n++; step(); popAnim(TG.btn); sfx.step(0.7);
       TG.btn.classList.toggle('alt', n % 2 === 0);
       if (last.yc) buzz(25);
     };
@@ -5433,7 +5527,7 @@ function startController(code) {
     R.hd = h('div', { class: 'hdBox hidden' }, h('div', { class: 'hdInfo' }), h('div', { class: 'hdTrack' }, h('i', { class: 'hdMe' }), h('i', { class: 'hdH' }), h('i', { class: 'hdZone' })));
     R.jump = onTap(h('button', { class: 'jumpBtn hidden', text: '⤴ 점프!' }), () => {
       if (!last || last.sub !== 'race' || last.fin) return;
-      send({ t: 'jump' }); buzz(25); popAnim(R.jump);
+      send({ t: 'jump' }); buzz(25); popAnim(R.jump); sfx.swoosh();
     });
     view.append(R.team, R.clock, R.title, R.bar, R.sub, R.hd, R.jump, R.feet, R.shake);
     sprintT0 = 0; sprintRunning = false;
@@ -5518,7 +5612,7 @@ function startController(code) {
       else R.sub.textContent = last.role === 'running' ? '출발 신호를 기다려요!' : '아직 내 차례가 아니에요. 응원해 주세요!';
       return;
     }
-    popAnim(btn);
+    popAnim(btn); sfx.step(0.6);
     step(); // 누를 때마다 한 걸음 (번갈아 누르지 않아도 인정)
   }
   async function toggleShake() {
