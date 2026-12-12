@@ -336,6 +336,7 @@ button{font:inherit;cursor:pointer;border:0;color:inherit}
 .dashBtn{background:var(--tc);font-size:24px}
 .dashBtn:disabled{opacity:.5}
 #gameSeg{display:grid!important;grid-template-columns:repeat(3,1fr);gap:6px}#gameSeg button{writing-mode:horizontal-tb;white-space:nowrap;font-size:clamp(12px,1.6vh,16px);padding:8px 4px}
+@media (max-width:1280px){.dodgeHud{top:58px}}
 </style>
 </head>
 <body>
@@ -3463,7 +3464,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1212-1805';
+const BUILD = '1212-1808';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
