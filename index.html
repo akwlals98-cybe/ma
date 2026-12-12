@@ -895,7 +895,7 @@ class BaseballSim {
         for (const [k, pr] of BB.table[q]) { acc += pr; if (r < acc) { kind = k; break; } }
       }
     }
-    this.events.push({ type: 'swingAnim', batter, take: !!sw.take, contact: !sw.take && q > 0 });
+    this.events.push({ type: 'swingAnim', batter, take: !!sw.take, contact: !sw.take && q > 0, q });
     let endAB = false, moves = [], land = null, dur = 1.4, chaser = null, text = BB.text[kind];
     if (kind === 'ball') { this.balls++; if (this.balls >= 4) { kind = 'BB'; text = BB.text.BB; moves = this.walk(batter); endAB = true; } }
     else if (kind === 'strikeLook' || kind === 'swingMiss') {
@@ -1123,6 +1123,13 @@ class Stage {
       mouthO: new T.SphereGeometry(0.045, 12, 10),
       teamRing: new T.RingGeometry(0.42, 0.6, 32),
       bat: new T.CylinderGeometry(0.06, 0.03, 0.78, 12),
+      batKnob: new T.CylinderGeometry(0.06, 0.055, 0.05, 14),
+      batHandle: new T.CylinderGeometry(0.038, 0.034, 0.46, 12),
+      batTape: new T.CylinderGeometry(0.041, 0.041, 0.035, 12),
+      batTaper: new T.CylinderGeometry(0.088, 0.038, 0.22, 14),
+      batBarrel: new T.CylinderGeometry(0.098, 0.088, 0.66, 16),
+      batCap: new T.SphereGeometry(0.098, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+      spark: new T.SphereGeometry(0.06, 6, 4),
       bball: new T.SphereGeometry(0.11, 14, 10),
       sleeve: new T.CapsuleGeometry(0.075, 0.12, 4, 8),
       forearm: new T.CapsuleGeometry(0.06, 0.1, 4, 8),
@@ -1156,7 +1163,11 @@ class Stage {
       shoe: new T.MeshStandardMaterial({ color: '#111827', roughness: 0.4 }),
       glove: new T.MeshStandardMaterial({ color: '#9a5b2b', roughness: 0.7 }),
       hair: new T.MeshStandardMaterial({ color: '#3b2417', roughness: 0.9 }),
-      bat: new T.MeshStandardMaterial({ color: '#d6a55c', roughness: 0.45 }),
+      bat: new T.MeshStandardMaterial({ color: '#e6c28e', roughness: 0.4 }),
+      batDark: new T.MeshStandardMaterial({ color: '#8b5a2b', roughness: 0.5 }),
+      batTop: new T.MeshStandardMaterial({ color: '#c08a4e', roughness: 0.4 }),
+      tapeR: new T.MeshStandardMaterial({ color: '#dc2626', roughness: 0.6 }),
+      tapeB: new T.MeshStandardMaterial({ color: '#1e3a8a', roughness: 0.6 }),
       bball: new T.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5, emissive: '#555555' }),
       cheek: new T.MeshBasicMaterial({ color: '#fb7185', transparent: true, opacity: 0.45 }),
       mouth: new T.MeshBasicMaterial({ color: '#7f1d1d' }),
@@ -1305,8 +1316,14 @@ class Stage {
       return sh;
     });
     // 방망이 (야구에서 타자일 때만 보임)
-    const bat = mesh(G.bat, M.bat, 0, -0.03, 0.18, true);
-    bat.rotation.x = 0.51; bat.visible = false;
+    const bat = new T.Group();
+    bat.add(mesh(G.batKnob, M.batDark, 0, -0.09, 0));
+    bat.add(mesh(G.batHandle, M.bat, 0, 0.15, 0, true));
+    bat.add(mesh(G.batTape, M.tapeR, 0, 0.06, 0)); bat.add(mesh(G.batTape, M.tapeB, 0, 0.12, 0));
+    bat.add(mesh(G.batTaper, M.bat, 0, 0.48, 0, true));
+    bat.add(mesh(G.batBarrel, M.bat, 0, 0.92, 0, true));
+    bat.add(mesh(G.batCap, M.batTop, 0, 1.25, 0));
+    bat.position.set(0, -0.36, 0); bat.rotation.x = 0.51; bat.visible = false;
     arms[1].add(bat);
     // 머리 + 얼굴
     const head = new T.Group();
@@ -1664,10 +1681,14 @@ class Stage {
       const av = this.avatars.get(e.pitcher); if (av) av.userData.throwT = 0.35;
       this.bbAnim = { kind: 'pitch', t0: now, dur: (P.f + 300) / 1000, from: [BB_MOUND[0] + 0.3, 1.8, BB_MOUND[1] + 0.4], to: [P.x * 0.17, 0.85 + P.y * 0.17, 0.35], bend: P.k === 'curve' ? 1 : 0 };
     } else if (e.type === 'swingAnim') {
-      if (e.contact) this.hype = Math.max(this.hype, 1.2);
+      if (e.contact) {
+        this.hype = Math.max(this.hype, 1.2);
+        const av = this.avatars.get(e.batter), bx = av ? av.position.x - 0.55 : 0.35;
+        this.hitFx(bx, 1.05, 0.25, e.q || 1);
+      }
       if (!e.take) { const av = this.avatars.get(e.batter); if (av) av.userData.swingT = 0.45; }
     } else if (e.type === 'bbResult') {
-      if (e.land || (e.moves && e.moves.length)) this.bbView = 'field';
+      if (e.land || (e.moves && e.moves.length)) this.bbFieldAt = now + (e.land ? 0.65 : 0.2); // 타격 이펙트를 타자 시점에서 잠깐 보여 준 뒤 전환
       if (e.land) {
         const k = e.kind;
         const dur = { hr: 2.4, double: 1.6, single: 1.1, fly: 2.0, ground: 0.9, foul: 1.3 }[k] || 1.2;
@@ -1724,6 +1745,28 @@ class Stage {
     sp.position.set(x, y, z);
     this.scene.add(sp);
     this.fx.push({ obj: sp, t: 0, life: opts.life || 1.4, vy: opts.vy || 1.6 });
+  }
+
+  // 타격 이펙트: 섬광 + 불꽃 튀기 + 충격파 + 화면 흔들림 (폰에도 전달)
+  hitFx(x, y, z, power) {
+    if (!this.puppet && this.fxOut.length < 12) this.fxOut.push(['\u0001' + power, Math.round(x * 10), Math.round(y * 10), Math.round(z * 10), '', 1, 1]);
+    const T = this.T, gold = power >= 3;
+    const flash = new T.Mesh(this.geo.spark, new T.MeshBasicMaterial({ color: '#fffbe6', transparent: true, depthWrite: false }));
+    flash.position.set(x, y, z); flash.scale.setScalar(gold ? 9 : 6);
+    this.scene.add(flash); this.fx.push({ obj: flash, t: 0, life: 0.18, flash: true, s0: gold ? 9 : 6 });
+    const n = gold ? 22 : 14;
+    for (let i = 0; i < n; i++) {
+      const m = new T.Mesh(this.geo.spark, new T.MeshBasicMaterial({ color: i % 3 === 0 ? '#ffffff' : gold ? '#facc15' : '#fdba74', transparent: true, depthWrite: false }));
+      m.position.set(x, y, z);
+      const a = Math.random() * Math.PI * 2, el = (Math.random() - 0.3) * 1.4, sp = 4 + Math.random() * (gold ? 7 : 4);
+      this.scene.add(m);
+      this.fx.push({ obj: m, t: 0, life: 0.45 + Math.random() * 0.25, spark: true, v: [Math.cos(a) * Math.cos(el) * sp, Math.sin(el) * sp + 2, Math.sin(a) * Math.cos(el) * sp - 2] });
+    }
+    const ring = new T.Mesh(new T.RingGeometry(0.3, 0.42, 32), new T.MeshBasicMaterial({ color: gold ? '#facc15' : '#ffffff', transparent: true, side: T.DoubleSide, depthWrite: false }));
+    ring.position.set(x, y, z); ring.lookAt(this.camera.position);
+    this.scene.add(ring); this.fx.push({ obj: ring, t: 0, life: 0.35, ring: true });
+    this.shake = gold ? 0.35 : 0.22;
+    if (!this.puppet) this.spawnText(gold ? '따악!!' : '딱!', x + 0.6, y + 0.9, z, { color: gold ? '#facc15' : '#ffffff', scale: gold ? 1.3 : 1.0, life: 0.9, vy: 2.2 });
   }
 
   spawnRing(x, z, color) {
@@ -1796,7 +1839,7 @@ class Stage {
     if (this.mode === 'dodge') this.ballMeshes.forEach((m, i) => place(m, b[i]));
     else if (this.mode === 'baseball') place(this.bbBall, b[0]);
     else if (this.mode === 'relay') this.batons.forEach((m, i) => place(m, b[i]));
-    for (const f of S.fx || []) this.spawnText(f[0], f[1] / 10, f[2] / 10, f[3] / 10, { color: f[4] || undefined, scale: (f[5] || 1) * 0.9, life: f[6] || 1.4 });
+    for (const f of S.fx || []) if (String(f[0]).charCodeAt(0) === 1) this.hitFx(f[1] / 10, f[2] / 10, f[3] / 10, +String(f[0]).slice(1)); else this.spawnText(f[0], f[1] / 10, f[2] / 10, f[3] / 10, { color: f[4] || undefined, scale: (f[5] || 1) * 0.9, life: f[6] || 1.4 });
     S.fx = [];
     if (S.h) this.hype = Math.max(this.hype, 1);
     // 카메라: 내 캐릭터를 따라감 (없으면 교실 화면과 같은 시점)
@@ -1876,7 +1919,8 @@ class Stage {
       }
     } else if (this.mode === 'baseball' && sim) {
       // 시점: 타석 중엔 타자 등 뒤에서(투수 정면), 타구가 나가면 수비·주루가 보이게 높이 전환
-      if (sim.phase === 'aim' || sim.phase === 'countdown') this.bbView = 'bat';
+      if (this.bbFieldAt && this.time >= this.bbFieldAt) { this.bbView = 'field'; this.bbFieldAt = 0; }
+      if (sim.phase === 'aim' || sim.phase === 'countdown') { this.bbView = 'bat'; this.bbFieldAt = 0; }
       if (sim.phase === 'done') this.bbView = 'field';
       const batView = this.bbView !== 'field';
       if (batView) this.setCam(0.7, 2.6, 5.2, -0.35, 1.05, -9);
@@ -2045,6 +2089,8 @@ class Stage {
       f.t += dt;
       const a = 1 - f.t / f.life;
       if (f.ring) { f.obj.scale.setScalar(1 + f.t * 6); f.obj.material.opacity = Math.max(0, a); }
+      else if (f.flash) { f.obj.scale.setScalar(f.s0 * (1 + f.t * 4)); f.obj.material.opacity = Math.max(0, a); }
+      else if (f.spark) { f.v[1] -= 14 * dt; f.obj.position.x += f.v[0] * dt; f.obj.position.y += f.v[1] * dt; f.obj.position.z += f.v[2] * dt; f.obj.material.opacity = Math.max(0, a); f.obj.scale.setScalar(Math.max(0.2, a)); }
       else { f.obj.position.y += f.vy * dt; f.obj.material.opacity = Math.max(0, Math.min(1, a * 2)); }
       if (f.t >= f.life) { this.scene.remove(f.obj); this.disposeObj(f.obj); this.fx.splice(i, 1); }
     }
@@ -2054,6 +2100,7 @@ class Stage {
     this.camPos.lerp(this.camGoalPos, ck);
     this.camLook.lerp(this.camGoalLook, ck);
     this.camera.position.copy(this.camPos);
+    if (this.shake > 0) { this.shake -= dt; const k = Math.max(0, this.shake) * 0.5; this.camera.position.x += (Math.random() - 0.5) * k; this.camera.position.y += (Math.random() - 0.5) * k; }
     this.camera.lookAt(this.camLook);
     this.renderer.render(this.scene, this.camera);
   }
@@ -2186,7 +2233,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1212-0007';
+const BUILD = '1212-1020';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -2225,6 +2272,32 @@ const sfx = {
   go() { this.tone(990, 0.5, 'square', 0.1); },
   whistle() { this.tone(2100, 0.25, 'triangle', 0.12); this.tone(2300, 0.5, 'triangle', 0.12, 0.28); },
   hit() { this.tone(150, 0.22, 'square', 0.15); },
+  noise() {
+    const c = this.ctx;
+    if (!this.nbuf) { const b = c.createBuffer(1, c.sampleRate * 0.3, c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3); this.nbuf = b; }
+    const s = c.createBufferSource(); s.buffer = this.nbuf; return s;
+  },
+  // 나무 방망이 "딱!" : 짧은 잡음 + 높은 울림 + 낮은 쿵
+  crack(power = 1) {
+    const c = this.ctx; if (!c) return;
+    const t0 = c.currentTime, big = power >= 3, src = this.noise();
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = big ? 2600 : 2000; bp.Q.value = 1.2;
+    const g = c.createGain();
+    g.gain.setValueAtTime(big ? 0.9 : 0.6, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + (big ? 0.2 : 0.12));
+    src.connect(bp).connect(g).connect(c.destination); src.start(t0); src.stop(t0 + 0.3);
+    this.tone(big ? 1450 : 1150, 0.09, 'triangle', 0.22);
+    this.tone(big ? 95 : 120, 0.14, 'sine', 0.35);
+    if (big) this.tone(1900, 0.18, 'sine', 0.08, 0.02);
+  },
+  // 헛스윙 "휙"
+  whoosh() {
+    const c = this.ctx; if (!c) return;
+    const t0 = c.currentTime, src = this.noise(); src.playbackRate.value = 0.6;
+    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.8;
+    f.frequency.setValueAtTime(400, t0); f.frequency.exponentialRampToValueAtTime(1600, t0 + 0.2);
+    const g = c.createGain(); g.gain.setValueAtTime(0.001, t0); g.gain.linearRampToValueAtTime(0.35, t0 + 0.08); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.3);
+    src.connect(f).connect(g).connect(c.destination); src.start(t0); src.stop(t0 + 0.4);
+  },
   catch() { this.tone(880, 0.1, 'sine', 0.15); this.tone(1320, 0.18, 'sine', 0.15, 0.1); },
   pass() { this.tone(520, 0.1, 'triangle', 0.15); this.tone(780, 0.14, 'triangle', 0.15, 0.08); },
   fanfare() { [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.25, 'triangle', 0.14, i * 0.12)); },
@@ -2914,7 +2987,9 @@ async function startHost() {
           else sfx.tone(320, 0.06, 'sine', 0.06);
           break;
         case 'pitch': stage.bbEvent?.(e, sim); sfx.tone(260, 0.12, 'sine', 0.08); break;
-        case 'swingAnim': stage.bbEvent?.(e, sim); break;
+        case 'swingAnim':
+          if (!e.take) { if (e.contact) { sfx.crack(e.q); bgm.duck(500); } else sfx.whoosh(); }
+          stage.bbEvent?.(e, sim); break;
         case 'bbResult': {
           stage.bbEvent?.(e, sim);
           const big = { hr: 1, double: 1, single: 1, K: 1, BB: 1, fly: 1, ground: 1 }[e.kind];
@@ -3038,6 +3113,8 @@ async function startHost() {
    ===================================================================== */
 function startController(code) {
   window.__isPhone = true;
+  document.addEventListener('touchstart', () => sfx.init(), { once: true, passive: true });
+  document.addEventListener('pointerdown', () => sfx.init(), { once: true });
   code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
   let cid = store('pe3d-cid');
   if (!cid) { cid = 'c' + randCode(10).toLowerCase() + Date.now().toString(36); store('pe3d-cid', cid); }
@@ -3287,6 +3364,7 @@ function startController(code) {
       this.raf = requestAnimationFrame(step);
     },
     onView(v) {
+      for (const f of v.fx || []) if (String(f[0]).charCodeAt(0) === 1) { sfx.crack(+String(f[0]).slice(1)); buzz(60); }
       this.snap = v; this.lastAt = performance.now();
       if (!this.stage) return;
       this.stage.setPuppetMode(v.m, v.n);
@@ -3554,7 +3632,7 @@ function startController(code) {
       send({ t: 'swing', pid: B.pitchId, e: Math.round(e) });
       B.swingAt = performance.now(); B.swingE = e;
       const [ft, fc] = swingFeedback(e); B.fb = { text: ft, color: fc, until: performance.now() + 2200 };
-      buzz(40); popAnim(B.swingBtn);
+      buzz(40); popAnim(B.swingBtn); sfx.whoosh();
     };
     onTap(B.swingBtn, doSwing);
     drawAim();
