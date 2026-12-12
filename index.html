@@ -323,7 +323,7 @@ button{font:inherit;cursor:pointer;border:0;color:inherit}
 .hdBox.hidden,.jumpBtn.hidden{display:none}
 .hdInfo{font-weight:800;font-size:15px;text-align:center;margin-bottom:6px}
 .hdTrack{position:relative;height:16px;border-radius:999px;background:#334155}
-.hdTrack .hdZone{position:absolute;left:62%;width:32%;top:0;bottom:0;border-radius:999px;background:rgba(74,222,128,.35)}
+.hdTrack .hdZone{position:absolute;left:35%;width:41%;top:0;bottom:0;border-radius:999px;background:rgba(74,222,128,.35)}
 .hdTrack .hdH{position:absolute;right:2%;top:-8px;width:6px;height:32px;border-radius:3px;background:repeating-linear-gradient(#fff 0 6px,#ef4444 6px 12px)}
 .hdTrack .hdMe{position:absolute;top:-4px;width:24px;height:24px;margin-left:-12px;border-radius:50%;background:var(--tc);border:3px solid #fff;transition:left .15s}
 .hdBox.now{background:rgba(74,222,128,.25)}
@@ -725,7 +725,7 @@ class SprintSim {
   status(id) {
     const q = this.r.get(id);
     if (!q) return { g: 'sprint', spectator: 1, sub: this.phase, hd: this.hurdles ? 1 : 0 };
-    const extra = this.hurdles ? { hd: 1, nh: (() => { const h = this.nextHurdle(q); return h < 0 ? -1 : +(h - q.pos).toFixed(1); })(), air: q.air > 0 ? 1 : 0, stun: q.stun > 0 ? 1 : 0, hits: q.hit.length } : {};
+    const extra = this.hurdles ? { hd: 1, nh: (() => { const h = this.nextHurdle(q); return h < 0 ? -1 : +(h - q.pos).toFixed(1); })(), air: q.air > 0 ? 1 : 0, stun: q.stun > 0 ? 1 : 0, hits: q.hit.length, cl: q.clean } : {};
     return Object.assign(this.status0(id, q), extra);
   }
   status0(id, q) {
@@ -734,7 +734,7 @@ class SprintSim {
 }
 
 const HURDLES = [13, 21.5, 30, 38.5, 47, 55.5, 64, 72.5, 81, 89.5]; // 100m 허들처럼 10개
-const HURDLE_AIR = 0.75;
+const HURDLE_AIR = 0.85;
 
 /* ---------- 100m 대회: 한 번에 전부 / 예선 조 → 결승 ---------- */
 class SprintMeet {
@@ -909,7 +909,7 @@ class TugSim {
 }
 
 /* ---------- 경찰과 도둑: 경찰이 도둑을 잡아 감옥에, 도둑은 감옥에 닿아 친구를 구출 ---------- */
-const CH = { hx: 15, hz: 9, jx: 11.5, jw: 3.5, jz: 3, T: 150, SPD: [5.4, 5.4], DASH: 1.75, DASH_T: 0.55, DASH_CD: 3.5, TAG: 0.8 };
+const CH = { hx: 15, hz: 9, jx: 11.5, jw: 3.5, jz: 3, T: 120, SPD: [5.2, 5.7], DASH: 1.75, DASH_T: 0.55, DASH_CD: 3.5, TAG: 0.8, COP_WAIT: 3, ARREST: 1.2 };
 class ChaseSim {
   constructor(ids, assign) {
     this.type = 'chase';
@@ -917,7 +917,7 @@ class ChaseSim {
     this.p = new Map();
     let tl;
     if (assign && ids.some(id => typeof assign.get(id) === 'number')) tl = teamSplit(ids, 2, assign);
-    else { const sh = shuffle(ids.slice()), nc = Math.max(1, Math.round(ids.length / 4)); tl = [sh.slice(0, nc), sh.slice(nc)]; }
+    else { const sh = shuffle(ids.slice()), nc = Math.max(1, Math.round(ids.length / 5)); tl = [sh.slice(0, nc), sh.slice(nc)]; }
     if (!tl[1].length && tl[0].length > 1) tl[1].push(tl[0].pop());
     this.pTeam = new Map();
     tl.forEach((list, team) => list.forEach((id, k) => {
@@ -934,7 +934,16 @@ class ChaseSim {
   free() { return [...this.p.values()].filter(q => q.team === 1 && !q.jail); }
   jailed() { return [...this.p.values()].filter(q => q.team === 1 && q.jail); }
   inJailZone(x, z) { return x > CH.jx - 0.6 && Math.abs(z) < CH.jz + 0.6; }
-  jailSpot(k) { return [CH.jx + 0.7 + (k % 3) * 1.0, -CH.jz + 0.8 + Math.floor(k / 3) * 1.1]; }
+  jailSpot(k, n) { // 갇힌 인원이 많아도 감옥 안에 다 들어가게
+    const cols = 3, rows = Math.max(1, Math.ceil(n / cols)), gap = Math.min(1.1, (CH.jz * 2 - 1) / Math.max(1, rows - 1));
+    return [CH.jx + 0.75 + (k % cols) * 1.0, -CH.jz + 0.5 + Math.floor(k / cols) * gap];
+  }
+  atDoor(x, z) { return x > CH.jx - 1.05 && x < CH.jx + 0.2 && Math.abs(z) < 1.25; }
+  pushOutOfJail(q) { // 감옥 안은 갇힌 도둑만: 다른 사람은 가장 가까운 벽 밖으로
+    if (!this.inJailZone(q.x, q.z)) return;
+    const dl = q.x - (CH.jx - 0.6), dt = (CH.jz + 0.6) - Math.abs(q.z);
+    if (dl < dt) q.x = CH.jx - 0.6; else q.z = Math.sign(q.z || 1) * (CH.jz + 0.6);
+  }
   update(dt) {
     this.t += dt;
     if (this.phase === 'countdown') {
@@ -944,16 +953,17 @@ class ChaseSim {
     }
     if (this.phase !== 'play') return;
     this.timeLeft -= dt;
-    let jk = 0;
+    let jk = 0; const jn = this.jailed().length;
     for (const q of this.p.values()) {
       q.dashCd = Math.max(0, q.dashCd - dt); q.safe = Math.max(0, q.safe - dt); q.rescueCd = Math.max(0, q.rescueCd - dt);
-      if (q.jail) { const [jx, jz] = this.jailSpot(jk++); q.x += (jx - q.x) * Math.min(1, dt * 5); q.z += (jz - q.z) * Math.min(1, dt * 5); q.vx = q.vz = 0; q.face = -Math.PI / 2; continue; }
+      if (q.jail) { const [jx, jz] = this.jailSpot(jk++, jn); q.x += (jx - q.x) * Math.min(1, dt * 5); q.z += (jz - q.z) * Math.min(1, dt * 5); q.vx = q.vz = 0; q.face = -Math.PI / 2; continue; }
+      if (q.team === 0 && (this.t < CH.COP_WAIT || q.hold > 0)) { q.hold = Math.max(0, (q.hold || 0) - dt); q.vx = q.vz = 0; continue; } // 경찰은 3초 뒤 출발, 체포 직후 잠깐 멈춤
       let spd = CH.SPD[q.team] * (q.dashT > 0 ? CH.DASH : 1);
       q.dashT = Math.max(0, q.dashT - dt);
       const m = Math.hypot(q.ix, q.iz), tx = m > 1 ? q.ix / m : q.ix, tz = m > 1 ? q.iz / m : q.iz;
       q.vx += (tx * spd - q.vx) * Math.min(1, dt * 10); q.vz += (tz * spd - q.vz) * Math.min(1, dt * 10);
       q.x = clamp(q.x + q.vx * dt, -CH.hx + 0.4, CH.hx - 0.4); q.z = clamp(q.z + q.vz * dt, -CH.hz + 0.4, CH.hz - 0.4);
-      if (q.team === 0 && this.inJailZone(q.x, q.z)) q.x = CH.jx - 0.6; // 경찰은 감옥 안에 못 들어감
+      this.pushOutOfJail(q); // 경찰도, 갇히지 않은 도둑도 감옥 안에는 못 들어감
       if (Math.hypot(q.vx, q.vz) > 0.4) q.face = Math.atan2(q.vx, q.vz);
     }
     // 잡기
@@ -961,17 +971,17 @@ class ChaseSim {
     for (const th of this.free()) {
       if (th.safe > 0) continue;
       for (const c of cops) if (Math.hypot(c.x - th.x, c.z - th.z) < CH.TAG) {
-        th.jail = true; th.caught++; c.tags++; th.dashT = 0;
+        th.jail = true; th.caught++; c.tags++; th.dashT = 0; c.hold = CH.ARREST;
         this.events.push({ type: 'tag', cop: c.id, thief: th.id });
         break;
       }
     }
     // 구출: 자유로운 도둑이 감옥 문(왼쪽 벽)에 닿으면 한 명 탈출
     for (const th of this.free()) {
-      if (th.rescueCd > 0 || !this.inJailZone(th.x, th.z)) continue;
+      if (th.rescueCd > 0 || !this.atDoor(th.x, th.z)) continue;
       const jl = this.jailed(); if (!jl.length) continue;
       const f = jl[0]; f.jail = false; f.safe = 2.5; f.x = CH.jx - 1.6; f.z = clamp(th.z + 1, -CH.hz + 1, CH.hz - 1);
-      th.saves++; th.rescueCd = 1.2; th.x = CH.jx - 1.2;
+      th.saves++; th.rescueCd = 1.2;
       this.events.push({ type: 'rescue', by: th.id, freed: f.id });
     }
     const left = this.free().length;
@@ -984,7 +994,7 @@ class ChaseSim {
     const q = this.p.get(id);
     const base = { g: 'chase', sub: this.phase, count: this.count, tl: Math.ceil(Math.max(0, this.timeLeft)), left: this.free().length, total: [...this.p.values()].filter(x => x.team === 1).length, jailN: this.jailed().length };
     if (!q) return Object.assign(base, { spectator: 1 });
-    return Object.assign(base, { role: q.team === 0 ? 'cop' : 'thief', jail: q.jail ? 1 : 0, safe: q.safe > 0 ? 1 : 0, dcd: +q.dashCd.toFixed(1), tags: q.tags, saves: q.saves, win: this.phase === 'done' ? (this.winner === q.team ? 1 : -1) : undefined });
+    return Object.assign(base, { role: q.team === 0 ? 'cop' : 'thief', hold: q.team === 0 && this.phase === 'play' && (this.t < CH.COP_WAIT || q.hold > 0) ? (this.t < CH.COP_WAIT ? Math.ceil(CH.COP_WAIT - this.t) : -1) : 0, jail: q.jail ? 1 : 0, safe: q.safe > 0 ? 1 : 0, dcd: +q.dashCd.toFixed(1), tags: q.tags, saves: q.saves, win: this.phase === 'done' ? (this.winner === q.team ? 1 : -1) : undefined });
   }
 }
 function botChase(sim, p, dt) {
@@ -995,11 +1005,14 @@ function botChase(sim, p, dt) {
     let best = null, bd = 1e9; for (const th of sim.free()) { if (th.safe > 0) continue; const d = Math.hypot(th.x - q.x, th.z - q.z); if (d < bd) { bd = d; best = th; } }
     if (best) { tx = best.x - q.x; tz = best.z - q.z; if (bd < 3 && Math.random() < 0.3) sim.dash(p.id); }
   } else {
-    let near = null, nd = 1e9; for (const c of sim.p.values()) if (c.team === 0) { const d = Math.hypot(c.x - q.x, c.z - q.z); if (d < nd) { nd = d; near = c; } }
+    // 사람처럼: 가까운 경찰들에게서 멀어지고, 벽·구석은 피함
+    let nd = 1e9, fx = 0, fz = 0;
+    for (const c of sim.p.values()) if (c.team === 0) { const dx = q.x - c.x, dz = q.z - c.z, d = Math.hypot(dx, dz) || 0.1; nd = Math.min(nd, d); if (d < 8) { fx += dx / (d * d); fz += dz / (d * d); } }
+    const wall = (v, lim) => (v > lim - 3.5 ? -(3.5 - (lim - v)) : v < -lim + 3.5 ? (3.5 - (v + lim)) : 0) * 1.1;
     const goRescue = sim.jailed().length && (p.rescuer ?? (p.rescuer = Math.random() < 0.35));
-    if (goRescue && nd > 3) { tx = CH.jx - q.x; tz = 0 - q.z; }
-    else if (near) { tx = q.x - near.x; tz = q.z - near.z; if (nd < 2.5 && Math.random() < 0.4) sim.dash(p.id); }
-    tx += -q.x * 0.08 + (Math.random() - 0.5) * 2; tz += -q.z * 0.12 + (Math.random() - 0.5) * 2;
+    if (goRescue && nd > 3.5) { tx = CH.jx - 0.4 - q.x; tz = 0 - q.z; }
+    else { tx = fx * 6 + wall(q.x, CH.hx) + (Math.random() - 0.5) * 0.4; tz = fz * 6 + wall(q.z, CH.hz) + (Math.random() - 0.5) * 0.4; if (nd < 2.2 && Math.random() < 0.5) sim.dash(p.id); }
+    if (Math.hypot(tx, tz) < 0.05) { tx = -q.x * 0.1; tz = -q.z * 0.1; }
   }
   const m = Math.hypot(tx, tz) || 1; sim.input(p.id, tx / m, tz / m);
 }
@@ -3449,7 +3462,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1212-1741';
+const BUILD = '1212-1758';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -3874,7 +3887,7 @@ async function startHost() {
     baseball: '두 팀 미니 야구 3이닝! <b>투수</b>는 폰에서 구종·코스를 고르고 힘 게이지로 던져요. <b>타자</b>는 공이 들어오는 순간 스윙! 볼이면 참아도 돼요. 수비와 주루는 자동이에요. 투수 교체는 경기 중 왼쪽 아래 메뉴에서.',
     sprint: '모두 함께 100m 달리기! 출발 신호가 나면 <b>왼발·오른발 버튼을 양손으로 빠르게</b> 두드리거나 <b>폰을 꼭 쥐고 제자리 뛰기</b>! 결승선을 통과하는 순간 <b>내 기록(초)</b>이 찍혀요.',
     hurdle: '100m 허들! 달리기 버튼을 연타하다가 허들 앞에서 <b>⤴ 점프</b>를 눌러 넘어요. 폰에 <b>다음 허들까지 남은 거리</b>가 나와요. 허들에 걸리면 넘어져서 느려져요! (예선 → 결승도 가능)',
-    chase: '경찰과 도둑! 👮 <b>경찰</b>은 도둑을 터치해서 감옥에 가두고, 🦹 <b>도둑</b>은 도망다니다가 <b>감옥 문(노란 선)</b>에 닿아 친구를 구해요. 조이스틱으로 움직이고 <b>💨 대시</b>로 순간 가속! 시간 안에 도둑을 모두 잡으면 경찰 승, 한 명이라도 남으면 도둑 승! (직접 팀 짜기: 빨강 = 경찰, 파랑 = 도둑)',
+    chase: '경찰과 도둑! 👮 <b>경찰</b>은 3초 뒤 출발해서 도둑을 터치해 감옥에 가두고, 🦹 <b>도둑</b>은 도망다니다가 <b>감옥 문(노란 선)</b>에 닿아 친구를 구해요. 조이스틱으로 움직이고 <b>💨 대시</b>로 순간 가속! 2분 안에 도둑을 모두 잡으면 경찰 승, 한 명이라도 남으면 도둑 승! 도둑이 조금 더 빠르니 경찰은 힘을 합쳐 몰아요. (직접 팀 짜기: 빨강 = 경찰, 파랑 = 도둑)',
     tug: '두 팀 줄다리기 3판 2선승! 출발 신호가 나면 <b>당겨! 버튼을 마구 연타</b>! 화면에 <b>“영차!”</b>가 뜰 때 누르면 힘이 <b>2배</b>예요. 줄 가운데 빨간 깃발이 우리 팀 선을 넘으면 승리! 인원이 달라도 1인당 힘으로 계산해서 공평해요.',
     dodge: '두 팀 피구! 조이스틱으로 움직이고, 공 가까이 가면 자동으로 주워요. <b>던지기를 길게 눌러 힘을 모았다가 초록 구간에서 떼면</b> 강슛! 너무 오래 누르면 빗나가요. 공이 날아올 때 <b>잡기</b>를 누르면 받아낼 수 있어요. 맞으면 외야로! 외야에서 상대를 맞히면 <b>부활</b>해요.'
   };
@@ -4754,7 +4767,7 @@ function startController(code) {
             case 'catch': ctr.ca++; quiet(F.update(me, { ca: ctr.ca })); break;
             case 'ping': quiet(F.update(me, { pg: Date.now() })); break;
             case 'look': quiet(F.update(me, { lk: o.lk })); break;
-            case 'pitch': case 'swing': case 'take': case 'wind': evq++; quiet(F.update(me, { ev: { q: sess + evq, d: o } })); break;
+            case 'pitch': case 'swing': case 'take': case 'wind': case 'jump': case 'dash': evq++; quiet(F.update(me, { ev: { q: sess + evq, d: o } })); break;
           }
         }
       };
@@ -5018,6 +5031,8 @@ function startController(code) {
     let msg = '';
     if (s.sub === 'countdown') msg = `${s.count} · ${cop ? '도둑을 잡아 감옥으로!' : '경찰을 피해 도망쳐!'}`;
     else if (s.sub === 'done') msg = s.win > 0 ? '🏆 우리 편 승리!' : '다음엔 꼭 이기자!';
+    else if (cop && s.hold > 0) msg = `⏳ 도둑들이 숨는 중… ${s.hold}초 뒤 출발!`;
+    else if (cop && s.hold < 0) msg = '🚔 체포 중… 잠깐만!';
     else if (cop) msg = `도둑을 터치하면 체포! 지금까지 ${s.tags}명`;
     else if (s.jail) msg = '🔒 감옥에 갇혔어요… 친구가 구하러 올 때까지 기다려요';
     else if (s.safe) msg = '🛡️ 탈출! 잠깐 동안 안 잡혀요';
@@ -5177,7 +5192,7 @@ function startController(code) {
       R.team.textContent = s.hd ? '🚧 100m 허들' : '⏱️ 100m 달리기';
       if (hd) {
         const nh = s.nh;
-        const zone = nh > 0.5 && nh < 3.2;
+        const zone = nh > 2.0 && nh < 5.5; // 통신 지연을 감안해 조금 일찍 누르는 구간
         R.hd.firstChild.textContent = s.stun ? '💥 허들에 걸렸어요! 다시 달려요' : nh < 0 ? '마지막 허들 통과! 결승까지 전력 질주!' : `다음 허들까지 ${nh.toFixed(1)}m` + (s.hits ? ` · 걸린 허들 ${s.hits}개` : '');
         const pct = nh < 0 ? 100 : Math.max(0, Math.min(100, (1 - nh / 8.5) * 100));
         R.hd.querySelector('.hdMe').style.left = pct + '%';
@@ -5185,6 +5200,8 @@ function startController(code) {
         R.jump.classList.toggle('now', zone && running);
         R.jump.classList.toggle('air', !!s.air);
         if (s.stun && !R.wasStun) buzz([200, 60, 200]);
+        if (s.cl > (R.lastCl || 0)) { R.hd.firstChild.textContent = '✨ 깔끔하게 넘었어요!'; buzz(20); }
+        R.lastCl = s.cl || 0;
         R.wasStun = s.stun;
       }
     }
