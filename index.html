@@ -335,6 +335,7 @@ button{font:inherit;cursor:pointer;border:0;color:inherit}
 .chaseMsg.jail{background:rgba(239,68,68,.25)}
 .dashBtn{background:var(--tc);font-size:24px}
 .dashBtn:disabled{opacity:.5}
+#gameSeg{display:grid!important;grid-template-columns:repeat(3,1fr);gap:6px}#gameSeg button{writing-mode:horizontal-tb;white-space:nowrap;font-size:clamp(12px,1.6vh,16px);padding:8px 4px}
 </style>
 </head>
 <body>
@@ -3462,7 +3463,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1212-1758';
+const BUILD = '1212-1805';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -3620,6 +3621,8 @@ function showLanding() {
   ));
 }
 
+// 파이어베이스는 undefined 값을 받지 않아서(오류로 멈춤) 보내기 전에 정리
+function fbSafe(o) { return JSON.parse(JSON.stringify(o)); }
 function showErr(msg) {
   let box = document.getElementById('errBox');
   if (!box) { box = h('div', { id: 'errBox' }); document.body.append(box); }
@@ -4139,7 +4142,7 @@ async function startHost() {
   }
   function sendTo(p, obj) {
     if (p.net === 'fb') {
-      if (fb) quiet(fb.F.set(fb.F.ref(fb.F.db, `rooms/${fb.code}/s/${p.id}`), { ...obj, ts: Date.now() }));
+      if (fb) { try { quiet(fb.F.set(fb.F.ref(fb.F.db, `rooms/${fb.code}/s/${p.id}`), fbSafe({ ...obj, ts: Date.now() }))); } catch (e) { console.warn(e); } }
       return;
     }
     const n = nets[p.net ?? 0];
@@ -4243,7 +4246,7 @@ async function startHost() {
   }
   function publishAll(sub, obj) {
     const anyMq = [...players.values()].some(p => !p.bot && p.connected && p.net !== 'fb');
-    if (fb) quiet(fb.F.set(fb.F.ref(fb.F.db, `rooms/${fb.code}/meta/${sub}`), obj));
+    if (fb) { try { quiet(fb.F.set(fb.F.ref(fb.F.db, `rooms/${fb.code}/meta/${sub}`), fbSafe(obj))); } catch (e) { console.warn(e); } }
     if (anyMq) for (const n of nets) if (n && n.ok) { try { n.cl.publish(TOPIC(code) + '/' + sub, JSON.stringify(obj), { qos: 0 }); } catch (e) { } }
   }
   function pushView(now) {
@@ -4767,7 +4770,7 @@ function startController(code) {
             case 'catch': ctr.ca++; quiet(F.update(me, { ca: ctr.ca })); break;
             case 'ping': quiet(F.update(me, { pg: Date.now() })); break;
             case 'look': quiet(F.update(me, { lk: o.lk })); break;
-            case 'pitch': case 'swing': case 'take': case 'wind': case 'jump': case 'dash': evq++; quiet(F.update(me, { ev: { q: sess + evq, d: o } })); break;
+            case 'pitch': case 'swing': case 'take': case 'wind': case 'jump': case 'dash': evq++; quiet(F.update(me, { ev: { q: sess + evq, d: fbSafe(o) } })); break;
           }
         }
       };
