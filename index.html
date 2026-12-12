@@ -286,6 +286,25 @@ button{font:inherit;cursor:pointer;border:0;color:inherit}
 .heatSum{margin-top:10px;font-size:13px;color:#cbd5e1;display:grid;gap:4px;text-align:left}
 
 .qrCard .qrBox{width:min(100%,38vh)}
+
+#pauseOv{position:fixed;inset:0;z-index:90;background:rgba(15,23,42,.72);backdrop-filter:blur(4px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#fff}
+#pauseOv.hidden{display:none}
+#pauseOv .pBig{font-size:clamp(48px,10vw,120px);font-weight:900;text-shadow:0 6px 0 rgba(0,0,0,.3)}
+#pauseOv .pSub{font-size:clamp(18px,3vw,34px);font-weight:800;color:#fde68a}
+#pauseOv.phone .pBig{font-size:56px}
+#pauseBtn.on{background:#f97316;color:#fff}
+.opt.swNone{font-size:12px;font-weight:800;background:#1e293b}
+#heatBoard{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:70;width:min(92vw,1200px);max-height:86vh;overflow:auto;background:rgba(15,23,42,.94);border-radius:24px;padding:24px 28px;color:#fff;box-shadow:0 30px 80px rgba(0,0,0,.5)}
+#heatBoard h2{font-size:clamp(26px,4vh,44px);font-weight:900;text-align:center}
+#heatBoard .hbSub{text-align:center;color:#fde68a;font-weight:700;margin:6px 0 16px;font-size:clamp(15px,2.2vh,22px)}
+#heatBoard .hbGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}
+#heatBoard .hbCol{background:rgba(255,255,255,.07);border-radius:16px;padding:12px 14px;display:grid;gap:6px;align-content:start}
+#heatBoard .hbCol b{font-size:clamp(18px,2.8vh,28px);color:#93c5fd}
+#heatBoard .hbName{font-size:clamp(15px,2.3vh,22px);font-weight:700}
+#heatBoard .hbFoot{display:flex;justify-content:center;align-items:center;gap:18px;margin-top:18px;font-weight:800;font-size:clamp(16px,2.4vh,24px)}
+.stSub{white-space:pre-line}
+#tools{z-index:95}
+#heatBoard .hbFoot .big,#pauseOv .big{width:auto;padding:12px 30px}
 </style>
 </head>
 <body>
@@ -302,6 +321,9 @@ const LOOK = {
   hair: ['#1f1410', '#4a2c18', '#8a5a2b', '#e0b04c', '#b8442b'],
   hs: ['기본', '리프컷', '가르마펌', '스포츠', '단발', '포니테일', '삐죽 머리', '긴 머리', '양갈래'],
   glasses: ['없음', '선글라스', '고글'],
+  gl: [['', '맨손'], ['#f8fafc', '흰색'], ['#111827', '검정'], ['#dc2626', '빨강'], ['#2563eb', '파랑'], ['#facc15', '노랑'], ['#ec4899', '분홍']],   // 배팅장갑
+  wb: [['', '없음'], ['#f8fafc', '흰색'], ['#111827', '검정'], ['#dc2626', '빨강'], ['#2563eb', '파랑'], ['#facc15', '노랑'], ['#16a34a', '초록'], ['#ec4899', '분홍']], // 손목밴드
+  sh: [['#111827', '검정'], ['#f8fafc', '흰색'], ['#dc2626', '빨강'], ['#2563eb', '파랑'], ['#facc15', '노랑'], ['#16a34a', '초록'], ['#ec4899', '분홍']],         // 신발
   ex: ['😊 웃음', '😠 진지', '😮 놀람', '😤 이 악물기']
 };
 // 팀 나누기: assign(Map id→팀번호)이 있으면 선생님이 짠 대로, 빈 사람은 인원이 적은 팀에
@@ -317,6 +339,8 @@ function teamSplit(ids, n, assign) {
 }
 const WHITE_UNI = 8;
 function uniTrim(u) { return u === WHITE_UNI ? '#2a4b9b' : '#ffffff'; }
+// 팀 유니폼: 밝은 색(노랑 등)은 글자를 진하게
+function lightColor(hex) { const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255; return (r * 0.3 + g * 0.59 + b * 0.11) > 170; }
 // 모자 아래로 나온 앞머리 (얼굴 그림 위쪽). 모자 챙 끝 ≈ y 0.35H, 눈썹 ≈ 0.36H, 눈 위 ≈ 0.42H
 function drawBangs(x, W, H, hs, col) {
   const S = W / 512, top = H * 0.24;
@@ -471,12 +495,12 @@ function cleanLook(lk) {
   return {
     u: i(lk.u, LOOK.uni.length, 0), n: Number.isFinite(n) && n >= 0 && n <= 99 ? n : -1,
     g: i(lk.g, LOOK.glasses.length, 0), eb: lk.eb ? 1 : 0, ex: i(lk.ex, LOOK.ex.length, 0),
-    sk: i(lk.sk, LOOK.skin.length, 0), hc: i(lk.hc, LOOK.hair.length, 0), hs: i(lk.hs, LOOK.hs.length, 0)
+    sk: i(lk.sk, LOOK.skin.length, 0), hc: i(lk.hc, LOOK.hair.length, 0), hs: i(lk.hs, LOOK.hs.length, 0), gl: i(lk.gl, LOOK.gl.length, 0), wb: i(lk.wb, LOOK.wb.length, 0), sh: i(lk.sh, LOOK.sh.length, 0), bn: i(lk.bn, 2, 1)
   };
 }
 function randomLook() {
   const r = n => Math.floor(Math.random() * n);
-  return { u: r(LOOK.uni.length), n: -1, g: Math.random() < 0.2 ? 1 + r(2) : 0, eb: Math.random() < 0.25 ? 1 : 0, ex: r(3), sk: r(LOOK.skin.length), hc: r(LOOK.hair.length), hs: r(LOOK.hs.length) };
+  return { u: r(LOOK.uni.length), n: -1, g: Math.random() < 0.2 ? 1 + r(2) : 0, eb: Math.random() < 0.25 ? 1 : 0, ex: r(3), sk: r(LOOK.skin.length), hc: r(LOOK.hair.length), hs: r(LOOK.hs.length), gl: r(LOOK.gl.length), wb: r(LOOK.wb.length), sh: r(LOOK.sh.length), bn: 1 };
 }
 
 function shuffle(a) {
@@ -679,12 +703,14 @@ class SprintMeet {
     this.finalists = null;
     this.stageIdx = 0; // 0..heats-1 예선, heats.length = 결승
     this.brk = 0;
+    this.intro = this.mode === 'heats' ? 15 : 0; // 조 편성 발표 시간
     this.cur = new SprintSim(this.heats[0], this.lanes);
   }
+  skipIntro() { if (this.intro > 0) this.intro = 0.01; }
   get isFinal() { return this.mode === 'all' || this.stageIdx >= this.heats.length; }
   get label() { return this.mode === 'all' ? '100m 달리기' : this.isFinal ? '🏆 결승' : `예선 ${this.stageIdx + 1}조`; }
   get r() { return this.cur.r; }
-  get phase() { return this.brk > 0 ? 'break' : this.done ? 'done' : this.cur.phase; }
+  get phase() { return this.intro > 0 ? 'intro' : this.brk > 0 ? 'break' : this.done ? 'done' : this.cur.phase; }
   get count() { return this.cur.count; }
   get time() { return this.cur.time; }
   drain() { const e = this.events; this.events = []; return e; }
@@ -692,6 +718,7 @@ class SprintMeet {
   board() { return this.cur.board(); }
   update(dt, isOn) {
     if (this.done) return;
+    if (this.intro > 0) { this.intro -= dt; if (this.intro <= 0) { this.intro = 0; this.events.push({ type: 'heatStart', label: this.label }); } return; }
     if (this.brk > 0) {
       this.brk -= dt;
       if (this.brk <= 0) {
@@ -718,6 +745,12 @@ class SprintMeet {
     }
   }
   status(id) {
+    if (this.intro > 0) {
+      const h = this.heatOf.get(id);
+      if (h === undefined) return { g: 'sprint', spectator: 1, sub: 'wait', title: '이번 판은 응원만!', note: '' };
+      const mates = this.heats[h].filter(x => x !== id);
+      return { g: 'sprint', spectator: 1, sub: 'wait', title: `나는 예선 ${h + 1}조 · ${this.heats[h].indexOf(id) + 1}레인! 🏃`, note: `${this.heats.length}개 조 중 ${h + 1}번째로 달려요 · 조별 ${this.qual}등까지 결승!`, mates, intro: Math.ceil(this.intro) };
+    }
     const inCur = this.cur.r.has(id) && this.brk === 0;
     if (inCur) { const s = this.cur.status(id); s.label = this.label; return s; }
     const h = this.heatOf.get(id);
@@ -1454,7 +1487,8 @@ class Stage {
       cheek: new T.CircleGeometry(0.055, 16),
       mouth: new T.TorusGeometry(0.06, 0.014, 6, 14, Math.PI),
       ear: new T.SphereGeometry(0.075, 10, 8),
-      number: new T.PlaneGeometry(0.36, 0.33),
+      number: new T.PlaneGeometry(0.4, 0.44),
+      wrist: new T.CylinderGeometry(0.058, 0.058, 0.06, 14),
       capLogo: new T.PlaneGeometry(0.17, 0.17),
       ring: new T.RingGeometry(0.55, 0.75, 32),
       ball: new T.SphereGeometry(0.28, 18, 14),
@@ -1562,11 +1596,11 @@ class Stage {
   }
 
   // 유니폼 무늬: 옆구리 띠 + V넥 + 가슴 SEHWA·번호 (캡슐 몸통 UV: x=둘레(0=앞), y=위→아래)
-  jerseyTexture(u, num) {
+  jerseyTexture(u, num, baseOverride, trimOverride) {
     const T = this.T, W = 512, H = 256;
     const c = document.createElement('canvas'); c.width = W; c.height = H;
     const x = c.getContext('2d');
-    const base = LOOK.uni[u][0], trim = uniTrim(u);
+    const base = baseOverride || LOOK.uni[u][0], trim = trimOverride || uniTrim(u);
     x.fillStyle = base; x.fillRect(0, 0, W, H);
     // 옆구리 띠 (양옆)
     x.fillStyle = trim;
@@ -1584,7 +1618,7 @@ class Stage {
     const word = (t, cy, size) => {
       x.font = `italic 900 ${size}px Pretendard, "Arial Black", sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
       for (const fx of [0, W]) {
-        x.lineWidth = size * 0.14; x.strokeStyle = u === WHITE_UNI ? 'rgba(255,255,255,.9)' : 'rgba(15,23,42,.45)';
+        x.lineWidth = size * 0.14; x.strokeStyle = trim !== '#ffffff' ? 'rgba(255,255,255,.9)' : 'rgba(15,23,42,.45)';
         x.strokeText(t, fx, cy); x.fillStyle = trim; x.fillText(t, fx, cy);
       }
     };
@@ -1667,17 +1701,24 @@ class Stage {
     return this._batTex;
   }
 
-  numberTexture(num, color) {
+  numberTexture(num, color, name) {
     const T = this.T;
     const c = document.createElement('canvas');
-    c.width = 128; c.height = 120;
+    c.width = 256; c.height = 280;
     const ctx = c.getContext('2d');
-    ctx.font = 'italic 900 92px Pretendard, "Arial Black", sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.lineWidth = 10; ctx.strokeStyle = color && color !== '#ffffff' ? 'rgba(255,255,255,.9)' : 'rgba(15,23,42,.6)';
-    ctx.strokeText(String(num), 64, 64);
+    const sc = color && color !== '#ffffff' ? 'rgba(255,255,255,.9)' : 'rgba(15,23,42,.6)';
+    if (name) { // 등 이름 (번호 위)
+      let fs = 58; ctx.font = `900 ${fs}px Pretendard, "Arial Black", sans-serif`;
+      while (ctx.measureText(name).width > 236 && fs > 26) { fs -= 4; ctx.font = `900 ${fs}px Pretendard, "Arial Black", sans-serif`; }
+      ctx.lineWidth = 9; ctx.strokeStyle = sc; ctx.strokeText(name, 128, 50);
+      ctx.fillStyle = color || '#ffffff'; ctx.fillText(name, 128, 50);
+    }
+    ctx.font = 'italic 900 160px Pretendard, "Arial Black", sans-serif';
+    ctx.lineWidth = 16; ctx.strokeStyle = sc;
+    ctx.strokeText(String(num), 128, 180);
     ctx.fillStyle = color || '#ffffff';
-    ctx.fillText(String(num), 64, 64);
+    ctx.fillText(String(num), 128, 180);
     const tex = new T.CanvasTexture(c);
     tex.colorSpace = T.SRGBColorSpace;
     return tex;
@@ -1694,7 +1735,11 @@ class Stage {
     const T = this.T, G = this.geo, M = this.mat;
     look = cleanLook(look);
     const g = new T.Group();
-    const team = new T.MeshStandardMaterial({ color: LOOK.uni[look.u][0], roughness: 0.45, metalness: 0.05 });
+    // 팀 경기 중에는 팀 색 단체 유니폼, 대기실에서는 내가 고른 유니폼
+    const teamUni = !!teamColor && this.mode !== 'lobby';
+    const uniC = teamUni ? teamColor : LOOK.uni[look.u][0];
+    const trimC = teamUni ? (lightColor(teamColor) ? '#1f2937' : '#ffffff') : uniTrim(look.u);
+    const team = new T.MeshStandardMaterial({ color: uniC, roughness: 0.45, metalness: 0.05 });
     const skin = this.cachedMat('skin' + look.sk, LOOK.skin[look.sk]);
     const hairM = this.cachedMat('hair' + look.hc, LOOK.hair[look.hc]);
     const mesh = (geo, mat, x, y, z, shadow) => { const m = new T.Mesh(geo, mat); m.position.set(x, y, z); if (shadow) m.castShadow = true; return m; };
@@ -1707,21 +1752,20 @@ class Stage {
       hip.position.set(side * 0.12, 0.46, 0);
       hip.add(mesh(G.leg, M.white, 0, -0.16, 0, true));
       hip.add(mesh(G.sock, team, 0, -0.33, 0));
-      hip.add(mesh(G.shoe, M.shoe, 0, -0.395, 0.05, true));
+      hip.add(mesh(G.shoe, this.cachedMat('shoe' + look.sh, LOOK.sh[look.sh][0]), 0, -0.395, 0.05, true));
       hip.add(mesh(G.sole, M.white, 0, -0.45, 0.05));
       inner.add(hip);
       return hip;
     });
     // 몸통 (유니폼 + 흰 단추줄 + 벨트)
-    const trimC = uniTrim(look.u);
-    const jersey = new T.MeshStandardMaterial({ map: this.jerseyTexture(look.u, num == null ? -1 : num), roughness: 0.5 });
+    const jersey = new T.MeshStandardMaterial({ map: this.jerseyTexture(look.u, num == null ? -1 : num, teamUni ? uniC : null, trimC), roughness: 0.5 });
     const torso = mesh(G.torso, jersey, 0, 0.74, 0, true); torso.rotation.y = Math.PI / 2; inner.add(torso);
     inner.add(mesh(G.belt, M.dark, 0, 0.53, 0));
     const trimM = this.cachedMat('trim' + trimC, trimC);
     // 등번호
-    const numMat = new T.MeshBasicMaterial({ map: this.numberTexture(num || 0, trimC), transparent: true });
+    const numMat = new T.MeshBasicMaterial({ map: this.numberTexture(num || 0, trimC, look.bn ? name : ''), transparent: true });
     const back = new T.Mesh(G.number, numMat);
-    back.position.set(0, 0.76, -0.245); back.rotation.y = Math.PI;
+    back.position.set(0, 0.78, -0.25); back.rotation.y = Math.PI;
     inner.add(back);
     // 팔 (어깨 관절 기준), 소매 끝 흰 줄무늬, 왼손 글러브
     const arms = [-1, 1].map(side => {
@@ -1731,7 +1775,8 @@ class Stage {
       sh.add(mesh(G.sleeve, team, 0, -0.09, 0, true));
       const st = mesh(G.stripe, trimM, 0, -0.16, 0); st.rotation.x = Math.PI / 2; sh.add(st);
       sh.add(mesh(G.forearm, skin, 0, -0.24, 0));
-      const hand = mesh(G.hand, skin, 0, -0.35, 0); sh.add(hand);
+      if (look.wb) sh.add(mesh(G.wrist, this.cachedMat('wb' + look.wb, LOOK.wb[look.wb][0]), 0, -0.29, 0)); // 손목밴드
+      const hand = mesh(G.hand, look.gl ? this.cachedMat('gl' + look.gl, LOOK.gl[look.gl][0]) : skin, 0, -0.35, 0); sh.add(hand); // 배팅장갑
       const glove = this.makeGlove(); glove.position.set(0, -0.38, 0.02); glove.visible = false; sh.add(glove);
       sh.userData.hand = hand; sh.userData.glove = glove;
       inner.add(sh);
@@ -1795,7 +1840,7 @@ class Stage {
 
   // teamColorOf(id): 팀 경기면 팀 색, 아니면 null. 꾸미기·팀·번호가 바뀌면 캐릭터를 다시 만듦
   ensureAvatar(id, look, name, num, tc) {
-    const key = JSON.stringify(look || {}) + '|' + (tc || '') + '|' + num + '|' + name;
+    const key = JSON.stringify(look || {}) + '|' + (tc || '') + '|' + num + '|' + name + '|' + (tc && this.mode !== 'lobby' ? 'T' : '');
     let av = this.avatars.get(id);
     if (av && av.userData.key === key) return av;
     const old = av;
@@ -1813,7 +1858,7 @@ class Stage {
     for (const p of players.values()) {
       const tc = teamColorOf(p.id) || '';
       const num = p.look && p.look.n >= 0 ? p.look.n : (p.num || 0);
-      const key = JSON.stringify(p.look || {}) + '|' + tc + '|' + num + '|' + p.name;
+      const key = JSON.stringify(p.look || {}) + '|' + tc + '|' + num + '|' + p.name + '|' + (tc && this.mode !== 'lobby' ? 'T' : '');
       let av = this.avatars.get(p.id);
       if (!av || av.userData.key !== key) {
         const old = av;
@@ -2512,6 +2557,7 @@ class Stage {
     return out;
   }
   applyRoster(list) {
+    this._lastRoster = list;
     const keep = new Set();
     for (const [i, name, look, num, tc] of list || []) { const id = 'p' + i; keep.add(id); this.ensureAvatar(id, look, name, num, tc); }
     for (const id of [...this.avatars.keys()]) if (!keep.has(id)) this.removeAvatar(id);
@@ -2520,6 +2566,7 @@ class Stage {
   setPuppetMode(m, n) {
     if (this.mode === m && this.pupN === n) return;
     this.pupN = n;
+    setTimeout(() => { if (this._lastRoster) this.applyRoster(this._lastRoster); }, 0); // 팀 유니폼으로 다시 입히기
     if (m === 'relay') this.buildRelay({ teams: Array.from({ length: n || 1 }, (_, i) => ({ idx: i })), LEG: 34 });
     else if (m === 'sprint') this.buildSprint({ lanes: n || 1, LEN: 100 });
     else if (m === 'dodge') this.buildDodge({ balls: Array.from({ length: n || 2 }) });
@@ -3000,6 +3047,7 @@ function store(k, v) { try { if (v === undefined) return localStorage.getItem(k)
 function lookSVG(lk) {
   lk = cleanLook(lk);
   const U = LOOK.uni[lk.u][0], S = LOOK.skin[lk.sk], H = LOOK.hair[lk.hc], TR = uniTrim(lk.u);
+  const GL = LOOK.gl[lk.gl][0], WB = LOOK.wb[lk.wb][0], SH = LOOK.sh[lk.sh][0];
   const hairBack = [
     '',
     `<path d="M36 96 Q32 176 64 180 L136 180 Q168 176 164 96 Z" fill="${H}"/>`,
@@ -3033,9 +3081,10 @@ function lookSVG(lk) {
   return `<svg viewBox="0 0 200 250" xmlns="http://www.w3.org/2000/svg">
   <rect x="78" y="208" width="18" height="24" rx="8" fill="#f1f5f9"/><rect x="104" y="208" width="18" height="24" rx="8" fill="#f1f5f9"/>
   <rect x="78" y="226" width="18" height="10" fill="${U}"/><rect x="104" y="226" width="18" height="10" fill="${U}"/>
-  <rect x="72" y="234" width="28" height="12" rx="4" fill="#111827"/><rect x="100" y="234" width="28" height="12" rx="4" fill="#111827"/>
+  <rect x="72" y="234" width="28" height="12" rx="4" fill="${SH}" stroke="#94a3b8" stroke-width="${SH === '#f8fafc' ? 1 : 0}"/><rect x="100" y="234" width="28" height="12" rx="4" fill="${SH}" stroke="#94a3b8" stroke-width="${SH === '#f8fafc' ? 1 : 0}"/><rect x="72" y="243" width="56" height="4" rx="2" fill="#f8fafc"/>
   <rect x="44" y="158" width="22" height="40" rx="11" fill="${U}" transform="rotate(14 55 160)"/><rect x="134" y="158" width="22" height="40" rx="11" fill="${U}" transform="rotate(-14 145 160)"/>
-  <circle cx="48" cy="202" r="13" fill="#9a5b2b"/><circle cx="152" cy="200" r="9" fill="${S}"/>
+  ${WB ? `<rect x="40" y="188" width="18" height="7" rx="3" fill="${WB}" transform="rotate(14 49 191)"/><rect x="142" y="186" width="18" height="7" rx="3" fill="${WB}" transform="rotate(-14 151 189)"/>` : ''}
+  <circle cx="48" cy="202" r="9" fill="${GL || S}"/><circle cx="152" cy="200" r="13" fill="#a8642c"/><circle cx="152" cy="200" r="7" fill="#5c3415"/>
   <rect x="62" y="150" width="76" height="66" rx="30" fill="${U}" stroke="${lk.u === WHITE_UNI ? '#cbd5e1' : 'none'}" stroke-width="2"/>
   <path d="M68 172 L68 205 L75 205 L75 168 Z M132 172 L132 205 L125 205 L125 168 Z" fill="${TR}"/>
   <path d="M84 151 L100 170 L116 151 Z" fill="${TR}"/><path d="M89 151 L100 164 L111 151 Z" fill="#334155"/>
@@ -3052,7 +3101,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1212-1653';
+const BUILD = '1212-1710';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -3421,7 +3470,7 @@ async function startHost() {
     <div id="hud" class="hidden"></div>
     <div id="center"></div>
     <div id="result" class="hidden"></div>
-    <div id="tools"><button id="bgmBtn" class="sm">🎵 <span id="bgmNow">음악</span></button><button id="toLobby" class="sm hidden">⏹ 그만하고 로비로</button><button id="fs" class="sm">⛶ 전체화면</button></div>
+    <div id="tools"><button id="bgmBtn" class="sm">🎵 <span id="bgmNow">음악</span></button><button id="pauseBtn" class="sm hidden">⏸ 잠깐 멈춤</button><button id="toLobby" class="sm hidden">⏹ 그만하고 로비로</button><button id="fs" class="sm">⛶ 전체화면</button></div>
     <div id="bgmPanel" class="hidden">
       <div class="bgmHead"><b>🎵 배경음악</b><span class="sp"></span><button id="bgmClose" class="sm ghost">닫기</button></div>
       <div class="bgmRow">
@@ -3571,6 +3620,40 @@ async function startHost() {
   $('#addBots').onclick = () => { for (let i = 0; i < 5; i++) { botN++; players.set('bot' + botN, { id: 'bot' + botN, name: '봇' + botN, bot: true, num: ++numCounter, look: randomLook() }); } refreshLobby(); };
   $('#clearBots').onclick = () => { for (const p of [...players.values()]) if (p.bot) players.delete(p.id); refreshLobby(); };
   $('#startBtn').onclick = () => startGame(mode);
+  let paused = false, introEl = null;
+  const pauseOv = h('div', { id: 'pauseOv', class: 'hidden' }, h('div', { class: 'pBig', text: '⏸ 잠깐 멈춤' }), h('div', { class: 'pSub', text: '선생님 설명을 들어요 👂' }),
+    h('button', { class: 'big', text: '▶ 계속하기', onclick: () => setPause(false) }));
+  document.body.append(pauseOv);
+  function showIntro() { // 예선 조 편성표 (교실 화면)
+    if (!introEl) {
+      introEl = h('div', { id: 'heatBoard' });
+      introEl.append(h('h2', { text: '🏅 예선 조 편성' }), h('p', { class: 'hbSub', text: `조별 ${sim.qual}등까지 결승 진출! 내 조와 순서를 확인해요` }));
+      const grid = h('div', { class: 'hbGrid' });
+      sim.heats.forEach((hs, i) => {
+        const col = h('div', { class: 'hbCol' }, h('b', { text: `${i + 1}조` + (i === 0 ? ' (먼저 출발)' : '') }));
+        hs.forEach((id, k) => col.append(h('div', { class: 'hbName', text: `${k + 1}레인 · ${players.get(id)?.name || '?'}` })));
+        grid.append(col);
+      });
+      introEl.append(grid, h('div', { class: 'hbFoot' }, h('span', { class: 'hbCnt' }), h('button', { class: 'big', text: '▶ 바로 시작', onclick: () => sim.skipIntro?.() })));
+      document.body.append(introEl);
+    }
+    const c = introEl.querySelector('.hbCnt'); const t = Math.ceil(sim.intro);
+    if (c.dataset.t !== String(t)) { c.dataset.t = t; c.textContent = `${t}초 뒤 1조 출발`; }
+  }
+  function setPause(v) {
+    if (!sim || sim.phase === 'done') v = false;
+    paused = v;
+    pauseOv.classList.toggle('hidden', !v);
+    $('#pauseBtn').textContent = v ? '▶ 계속하기' : '⏸ 잠깐 멈춤';
+    $('#pauseBtn').classList.toggle('on', v);
+    for (const p of players.values()) p.lastKey = ''; // 폰에 바로 알리기
+    sfx.tone(v ? 520 : 780, 0.15, 'triangle', 0.12);
+  }
+  $('#pauseBtn').onclick = () => setPause(!paused);
+  document.addEventListener('keydown', e => {
+    if (!sim || e.target.closest('input,textarea')) return;
+    if (e.key === 'p' || e.key === 'P' || e.key === ' ' || e.key === 'Escape') { e.preventDefault(); setPause(e.key === 'Escape' ? false : !paused); }
+  });
   $('#toLobby').onclick = () => { if (!sim || sim.phase === 'done' || confirm('경기를 그만두고 로비로 갈까요?')) toLobby(); };
   $('#fs').onclick = () => { if (document.fullscreenElement) document.exitFullscreen?.(); else document.documentElement.requestFullscreen?.().catch(() => { }); };
 
@@ -3716,6 +3799,7 @@ async function startHost() {
     p.net = bi; p.lastSeen = now;
     if (d.t === 'bye') { p.connected = false; refreshLobby(); return; }
     if (!p.connected) { p.connected = true; p.lastKey = ''; refreshLobby(); }
+    if (paused && d.t !== 'look' && d.t !== 'cheer') return; // 멈춤 중에는 조작 무시
     switch (d.t) {
       case 'in': if (sim?.type === 'dodge') sim.input(p.id, d.x, d.y); break;
       case 'step': {
@@ -3754,6 +3838,8 @@ async function startHost() {
       if (p.connected && now - (p.lastSeen || 0) > 10000) { p.connected = false; changed = true; }
       if (!p.connected) continue;
       const st = sim ? sim.status(p.id) : { g: 'lobby', num: p.num };
+      if (paused) st.paused = 1;
+      if (st.mates) st.mates = st.mates.map(id => players.get(id)?.name || '?');
       st.name = p.name;
       st.me = idxOf(p.id); // 폰 화면에서 '내 캐릭터' 찾기용
       if (st.team != null) { st.tn = TEAM_NAMES[st.team]; st.tc = TEAM_COLORS[st.team]; }
@@ -3816,7 +3902,7 @@ async function startHost() {
     $('#lobbyPanel').classList.add('hidden');
     $('#result').classList.add('hidden');
     $('#hud').classList.remove('hidden');
-    $('#toLobby').classList.remove('hidden');
+    $('#toLobby').classList.remove('hidden'); $('#pauseBtn').classList.remove('hidden');
     $('#miniQR').classList.remove('hidden');
     buildHud();
   }
@@ -3828,7 +3914,7 @@ async function startHost() {
     $('#lobbyPanel').classList.remove('hidden');
     $('#result').classList.add('hidden');
     $('#hud').classList.add('hidden');
-    $('#toLobby').classList.add('hidden');
+    $('#toLobby').classList.add('hidden'); $('#pauseBtn').classList.add('hidden'); if (paused) setPause(false); introEl?.remove(); introEl = null;
     $('#miniQR').classList.add('hidden');
     $('#center').textContent = '';
   }
@@ -4040,7 +4126,7 @@ async function startHost() {
           bbMsg = `${e.label} 끝! 결승 진출: ${names}`; bbMsgT = e.last ? 5.5 : 4.5;
           break;
         }
-        case 'heatStart': bbMsg = e.label === '🏆 결승' ? '🏆 이제 결승전!' : `${e.label} 준비!`; bbMsgT = 2.5; stage.resetRunners?.([...sim.r.keys()]); hudEls.last = ''; sfx.fanfare(); break;
+        case 'heatStart': introEl?.remove(); introEl = null; bbMsg = e.label === '🏆 결승' ? '🏆 이제 결승전!' : `${e.label} 준비!`; bbMsgT = 2.5; stage.resetRunners?.([...sim.r.keys()]); hudEls.last = ''; sfx.fanfare(); break;
       }
     }
   }
@@ -4121,12 +4207,14 @@ async function startHost() {
     last = now;
     goFlash = Math.max(0, goFlash - dt);
     bbMsgT = Math.max(0, bbMsgT - dt);
-    if (sim) {
+    if (sim && !paused) {
       botThink(sim, [...players.values()].filter(p => p.bot), dt);
       sim.update(dt, isOn);
       handleEvents(sim.drain());
     }
-    stage.update(dt, sim, players);
+    if (paused) bgm.duck(400);
+    if (sim?.type === 'sprint' && sim.phase === 'intro') showIntro();
+    stage.update(paused ? 0 : dt, sim, players);
     updateHud();
     pushStatuses(now);
     pushView(now);
@@ -4406,7 +4494,10 @@ function startController(code) {
     onRoster(r) { this.roster = r; if (this.stage && r && r.list) this.stage.applyRoster(r.list); }
   };
 
+  const pOv = h('div', { id: 'pauseOv', class: 'phone hidden' }, h('div', { class: 'pBig', text: '⏸ 잠깐 멈춤' }), h('div', { class: 'pSub', text: '선생님 설명을 들어요 👂' }));
+  document.body.append(pOv);
   function render(s) {
+    pOv.classList.toggle('hidden', !s.paused);
     if (s.g !== curG) { curG = s.g; window.__curG = curG; build(s.g); }
     pv.show(s.g !== 'lobby' && !!s.g);
     root.style.setProperty('--tc', s.tc || '#6366f1');
@@ -4454,6 +4545,7 @@ function startController(code) {
     };
     const swatch = (b, c) => { b.classList.add('sw'); b.style.background = Array.isArray(c) ? c[0] : c; };
     const label = (b, t) => { b.textContent = t; };
+    const swatchOr = (b, c) => { if (c[0]) swatch(b, c); else { b.textContent = c[1]; b.classList.add('swNone'); } };
     L.svg = h('div', { class: 'lookSvg' });
     L.num = h('b');
     const numBox = h('div', { class: 'numBox' },
@@ -4473,6 +4565,10 @@ function startController(code) {
       sec('피부색', opt('sk', LOOK.skin, swatch)),
       sec('머리색', opt('hc', LOOK.hair, swatch)),
       sec('헤어스타일', opt('hs', LOOK.hs, label)),
+      sec('배팅장갑', opt('gl', LOOK.gl, swatchOr)),
+      sec('손목밴드', opt('wb', LOOK.wb, swatchOr)),
+      sec('신발', opt('sh', LOOK.sh, swatch)),
+      sec('등 이름 (유니폼 등에 내 이름)', opt('bn', ['없음', '새기기'], label)),
       h('p', { class: 'muted', text: '고르면 교실 화면의 내 캐릭터도 바로 바뀌어요!' }),
       onTap(h('button', { class: 'big', text: '👋 손 흔들기' }), () => { send({ t: 'cheer' }); buzz(30); }));
     drawLook();
@@ -4524,7 +4620,8 @@ function startController(code) {
   function updSprint(s) {
     const prevSub = last.g === 'sprint' ? last.sub : null;
     if (s.spectator) {
-      R.title.textContent = s.title || '이번 판은 응원만!'; R.sub.textContent = s.note ?? '다음 판부터 함께 달려요';
+      R.title.textContent = s.title || '이번 판은 응원만!';
+      R.sub.textContent = (s.note ?? '다음 판부터 함께 달려요') + (s.mates ? `\n같은 조 친구: ${s.mates.join(', ') || '없음'}` : '') + (s.intro ? `\n⏳ ${s.intro}초 뒤 1조 출발` : '');
       sprintRunning = false; cancelAnimationFrame(sprintRaf); R.clock.textContent = '0.00';
       R.feet.classList.add('hidden'); R.shake.classList.add('hidden'); R.bar.classList.add('hidden');
       return;
