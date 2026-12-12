@@ -264,6 +264,16 @@ button{font:inherit;cursor:pointer;border:0;color:inherit}
 .pvMsg{position:absolute;left:10px;right:10px;bottom:10px;background:rgba(15,23,42,.85);border-radius:10px;padding:8px 10px;font-size:13px;font-weight:700;color:#fde047;text-align:center}
 #pv{position:fixed}
 #dbg{position:fixed;left:0;right:0;bottom:0;background:#000;color:#0f0;font:12px monospace;z-index:99;padding:4px}
+
+.celeb{position:fixed;inset:0;z-index:80;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;overflow:hidden;animation:celIn .3s ease-out}
+.celeb.hr{background:radial-gradient(circle,rgba(250,204,21,.55),rgba(15,23,42,.75))}
+.celeb.kk{background:radial-gradient(circle,rgba(239,68,68,.55),rgba(15,23,42,.75))}
+.celBig{font-size:clamp(44px,14vw,88px);font-weight:900;color:#fff;text-shadow:0 4px 0 rgba(0,0,0,.35),0 0 30px rgba(255,255,255,.6);animation:celPop .6s cubic-bezier(.2,1.6,.4,1) both}
+.celSub{margin-top:10px;font-size:18px;font-weight:800;color:#fde68a}
+.conf{position:absolute;top:-20px;width:10px;height:16px;border-radius:2px;animation:confFall 2.6s linear forwards}
+@keyframes celIn{from{opacity:0}to{opacity:1}}
+@keyframes celPop{0%{transform:scale(.2) rotate(-10deg)}100%{transform:scale(1) rotate(0)}}
+@keyframes confFall{to{transform:translateY(110vh) rotate(720deg)}}
 </style>
 </head>
 <body>
@@ -275,12 +285,14 @@ const TEAM_NAMES = ['빨강팀', '파랑팀', '초록팀', '노랑팀'];
 
 /* ---------- 캐릭터 꾸미기 ---------- */
 const LOOK = {
-  uni: [['#2563eb', '파랑'], ['#1e3a8a', '남색'], ['#38bdf8', '하늘'], ['#dc2626', '빨강'], ['#16a34a', '초록'], ['#1f2937', '검정'], ['#ec4899', '핑크'], ['#7c3aed', '보라']],
+  uni: [['#2a4b9b', '세화 파랑'], ['#1e3a8a', '남색'], ['#38bdf8', '하늘'], ['#dc2626', '빨강'], ['#16a34a', '초록'], ['#1f2937', '검정'], ['#ec4899', '핑크'], ['#7c3aed', '보라'], ['#f8fafc', '세화 흰색']],
   skin: ['#f6d2b0', '#e9b98f', '#c98e63', '#8d5a3b'],
   hair: ['#1f1410', '#4a2c18', '#8a5a2b', '#e0b04c', '#b8442b'],
   glasses: ['없음', '선글라스', '고글'],
   ex: ['😊 웃음', '😠 진지', '😮 놀람']
 };
+const WHITE_UNI = 8;
+function uniTrim(u) { return u === WHITE_UNI ? '#2a4b9b' : '#ffffff'; }
 function cleanLook(lk) {
   lk = lk && typeof lk === 'object' ? lk : {};
   const i = (v, max, def) => { v = Math.floor(+v); return Number.isFinite(v) && v >= 0 && v < max ? v : def; };
@@ -931,7 +943,9 @@ class BaseballSim {
     }
     if (kind === 'BB' || kind === 'ball' || kind === 'strikeLook' || kind === 'swingMiss' || kind === 'K') dur = kind === 'BB' || kind === 'K' ? 2.4 : 1.5;
     this.lastText = text;
-    this.events.push({ type: 'bbResult', kind, text, land, chaser, moves, pitch: P, batter, hitDur: dur });
+    const pitcher = this.fieldTeam.pitcher;
+    if (kind === 'hr' || (kind === 'K' && pitcher)) this.celeb = { id: kind === 'hr' ? batter : pitcher, k: kind, n: (this.celeb ? this.celeb.n : 0) + 1 };
+    this.events.push({ type: 'bbResult', kind, text, land, chaser, moves, pitch: P, batter, pitcher, hitDur: dur });
     if (endAB) { this.batTeam.up++; this.balls = 0; this.strikes = 0; }
     if (this.outs >= 3) this.endHalf = true;
     this.phase = 'result'; this.timer = 0; this.resultDur = dur + (this.endHalf ? 1 : 0);
@@ -994,6 +1008,7 @@ class BaseballSim {
     if (role === 'wait') st.wait = this.waitPos(id);
     if (role === 'bat' && this.pitch && this.phase === 'flight') st.pitch = { id: this.pitch.id, k: this.pitch.k, f: this.pitch.f, x: this.pitch.x, y: this.pitch.y };
     if (role === 'pitch' && this.phase === 'aim') st.aim = Math.max(0, Math.ceil(12 - this.timer));
+    if (this.celeb && this.celeb.id === id) st.cel = [this.celeb.k, this.celeb.n];
     if (this.phase === 'done') st.win = this.winner;
     return st;
   }
@@ -1146,7 +1161,8 @@ class Stage {
       cheek: new T.CircleGeometry(0.055, 16),
       mouth: new T.TorusGeometry(0.06, 0.014, 6, 14, Math.PI),
       ear: new T.SphereGeometry(0.075, 10, 8),
-      number: new T.PlaneGeometry(0.32, 0.3),
+      number: new T.PlaneGeometry(0.36, 0.33),
+      capLogo: new T.PlaneGeometry(0.17, 0.17),
       ring: new T.RingGeometry(0.55, 0.75, 32),
       ball: new T.SphereGeometry(0.28, 18, 14),
       baton: new T.CylinderGeometry(0.07, 0.07, 0.5, 10)
@@ -1167,7 +1183,7 @@ class Stage {
       batDark: new T.MeshStandardMaterial({ color: '#8b5a2b', roughness: 0.5 }),
       batTop: new T.MeshStandardMaterial({ color: '#c08a4e', roughness: 0.4 }),
       tapeR: new T.MeshStandardMaterial({ color: '#dc2626', roughness: 0.6 }),
-      tapeB: new T.MeshStandardMaterial({ color: '#1e3a8a', roughness: 0.6 }),
+      tapeB: new T.MeshStandardMaterial({ color: '#2a4b9b', roughness: 0.6 }),
       bball: new T.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5, emissive: '#555555' }),
       cheek: new T.MeshBasicMaterial({ color: '#fb7185', transparent: true, opacity: 0.45 }),
       mouth: new T.MeshBasicMaterial({ color: '#7f1d1d' }),
@@ -1181,6 +1197,7 @@ class Stage {
     this.hype = 0;  // 관중 환호
     this.ballMeshes = [];
     this.batons = [];
+    this.fwq = [];
     this.mode = 'lobby';
     this.orbit = 0;
     this.time = 0;
@@ -1249,16 +1266,79 @@ class Stage {
     return sp;
   }
 
-  numberTexture(num) {
+  // 유니폼 무늬: 옆구리 띠 + V넥 + 가슴 SEHWA·번호 (캡슐 몸통 UV: x=둘레(0=앞), y=위→아래)
+  jerseyTexture(u, num) {
+    const T = this.T, W = 512, H = 256;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const x = c.getContext('2d');
+    const base = LOOK.uni[u][0], trim = uniTrim(u);
+    x.fillStyle = base; x.fillRect(0, 0, W, H);
+    // 옆구리 띠 (양옆)
+    x.fillStyle = trim;
+    for (const cx of [W / 4, W * 3 / 4]) { x.fillRect(cx - 22, H * 0.36, 44, H); }
+    x.fillStyle = base;
+    for (const cx of [W / 4, W * 3 / 4]) { x.fillRect(cx - 9, H * 0.36, 18, H); }
+    // 목둘레 + V넥 (앞쪽 = x 0 과 W 이 이어지는 곳이라 두 번 그림)
+    x.fillStyle = trim; x.fillRect(0, 0, W, H * 0.07);
+    for (const fx of [0, W]) {
+      x.beginPath(); x.moveTo(fx - 44, 0); x.lineTo(fx, H * 0.26); x.lineTo(fx + 44, 0); x.closePath(); x.fill();
+      x.fillStyle = '#334155'; x.beginPath(); x.moveTo(fx - 30, 0); x.lineTo(fx, H * 0.19); x.lineTo(fx + 30, 0); x.closePath(); x.fill();
+      x.fillStyle = trim;
+    }
+    // 가슴 글자
+    const word = (t, cy, size) => {
+      x.font = `italic 900 ${size}px Pretendard, "Arial Black", sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
+      for (const fx of [0, W]) {
+        x.lineWidth = size * 0.14; x.strokeStyle = u === WHITE_UNI ? 'rgba(255,255,255,.9)' : 'rgba(15,23,42,.45)';
+        x.strokeText(t, fx, cy); x.fillStyle = trim; x.fillText(t, fx, cy);
+      }
+    };
+    word('SEHWA', H * 0.42, 46);
+    if (num >= 0) word(String(num), H * 0.6, 40);
+    const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 4;
+    return tex;
+  }
+  capLogoMat(color) {
+    this._cl = this._cl || {};
+    if (!this._cl[color]) {
+      const c = document.createElement('canvas'); c.width = c.height = 64;
+      const x = c.getContext('2d'); x.font = 'italic 900 56px Pretendard, "Arial Black", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.lineWidth = 6; x.strokeStyle = color === '#ffffff' ? 'rgba(15,23,42,.5)' : '#ffffff'; x.strokeText('S', 32, 35); x.fillStyle = color; x.fillText('S', 32, 35);
+      const t = new this.T.CanvasTexture(c); t.colorSpace = this.T.SRGBColorSpace;
+      this._cl[color] = new this.T.MeshBasicMaterial({ map: t, transparent: true });
+    }
+    return this._cl[color];
+  }
+  // 방망이 몸통: 나무결 + 세로 SEHWA
+  batTexture() {
+    if (this._batTex) return this._batTex;
+    const T = this.T, W = 256, H = 512;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const x = c.getContext('2d');
+    x.fillStyle = '#e6c28e'; x.fillRect(0, 0, W, H);
+    for (let i = 0; i < 26; i++) { x.strokeStyle = `rgba(150,100,50,${0.06 + Math.random() * 0.08})`; x.lineWidth = 1 + Math.random() * 2; const gx = Math.random() * W; x.beginPath(); x.moveTo(gx, 0); x.bezierCurveTo(gx + 8, H * 0.3, gx - 8, H * 0.7, gx + 4, H); x.stroke(); }
+    for (const cx of [W * 0.25, W * 0.75]) {
+      x.save(); x.translate(cx, H * 0.5); x.rotate(-Math.PI / 2);
+      x.font = 'italic 900 64px Pretendard, "Arial Black", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.lineWidth = 8; x.strokeStyle = '#ffffff'; x.strokeText('SEHWA', 0, 0);
+      x.fillStyle = '#2a4b9b'; x.fillText('SEHWA', 0, 0);
+      x.restore();
+      x.fillStyle = '#2a4b9b'; x.fillRect(cx - 34, H * 0.08, 68, 10); x.fillRect(cx - 34, H * 0.9, 68, 10);
+    }
+    this._batTex = new T.CanvasTexture(c); this._batTex.colorSpace = T.SRGBColorSpace;
+    return this._batTex;
+  }
+
+  numberTexture(num, color) {
     const T = this.T;
     const c = document.createElement('canvas');
     c.width = 128; c.height = 120;
     const ctx = c.getContext('2d');
-    ctx.font = '900 92px Pretendard, "Arial Black", sans-serif';
+    ctx.font = 'italic 900 92px Pretendard, "Arial Black", sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.lineWidth = 10; ctx.strokeStyle = 'rgba(15,23,42,.85)';
+    ctx.lineWidth = 10; ctx.strokeStyle = color && color !== '#ffffff' ? 'rgba(255,255,255,.9)' : 'rgba(15,23,42,.6)';
     ctx.strokeText(String(num), 64, 64);
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = color || '#ffffff';
     ctx.fillText(String(num), 64, 64);
     const tex = new T.CanvasTexture(c);
     tex.colorSpace = T.SRGBColorSpace;
@@ -1295,11 +1375,13 @@ class Stage {
       return hip;
     });
     // 몸통 (유니폼 + 흰 단추줄 + 벨트)
-    inner.add(mesh(G.torso, team, 0, 0.74, 0, true));
-    inner.add(mesh(G.placket, M.white, 0, 0.76, 0.235));
+    const trimC = uniTrim(look.u);
+    const jersey = new T.MeshStandardMaterial({ map: this.jerseyTexture(look.u, num == null ? -1 : num), roughness: 0.5 });
+    const torso = mesh(G.torso, jersey, 0, 0.74, 0, true); torso.rotation.y = Math.PI / 2; inner.add(torso);
     inner.add(mesh(G.belt, M.dark, 0, 0.53, 0));
+    const trimM = this.cachedMat('trim' + trimC, trimC);
     // 등번호
-    const numMat = new T.MeshBasicMaterial({ map: this.numberTexture(num || 0), transparent: true });
+    const numMat = new T.MeshBasicMaterial({ map: this.numberTexture(num || 0, trimC), transparent: true });
     const back = new T.Mesh(G.number, numMat);
     back.position.set(0, 0.76, -0.245); back.rotation.y = Math.PI;
     inner.add(back);
@@ -1309,7 +1391,7 @@ class Stage {
       sh.position.set(side * 0.3, 0.9, 0);
       sh.rotation.z = side * 0.18;
       sh.add(mesh(G.sleeve, team, 0, -0.09, 0, true));
-      const st = mesh(G.stripe, M.white, 0, -0.16, 0); st.rotation.x = Math.PI / 2; sh.add(st);
+      const st = mesh(G.stripe, trimM, 0, -0.16, 0); st.rotation.x = Math.PI / 2; sh.add(st);
       sh.add(mesh(G.forearm, skin, 0, -0.24, 0));
       sh.add(side < 0 ? mesh(G.glove, M.glove, 0, -0.36, 0.02, true) : mesh(G.hand, skin, 0, -0.35, 0));
       inner.add(sh);
@@ -1317,11 +1399,12 @@ class Stage {
     });
     // 방망이 (야구에서 타자일 때만 보임)
     const bat = new T.Group();
-    bat.add(mesh(G.batKnob, M.batDark, 0, -0.09, 0));
+    if (!M.batBarrel) M.batBarrel = new T.MeshStandardMaterial({ map: this.batTexture(), roughness: 0.4 });
+    bat.add(mesh(G.batKnob, M.tapeB, 0, -0.09, 0));
     bat.add(mesh(G.batHandle, M.bat, 0, 0.15, 0, true));
-    bat.add(mesh(G.batTape, M.tapeR, 0, 0.06, 0)); bat.add(mesh(G.batTape, M.tapeB, 0, 0.12, 0));
+    bat.add(mesh(G.batTape, M.tapeB, 0, 0.04, 0)); bat.add(mesh(G.batTape, M.white, 0, 0.08, 0)); bat.add(mesh(G.batTape, M.tapeB, 0, 0.12, 0));
     bat.add(mesh(G.batTaper, M.bat, 0, 0.48, 0, true));
-    bat.add(mesh(G.batBarrel, M.bat, 0, 0.92, 0, true));
+    bat.add(mesh(G.batBarrel, M.batBarrel, 0, 0.92, 0, true));
     bat.add(mesh(G.batCap, M.batTop, 0, 1.25, 0));
     bat.position.set(0, -0.36, 0); bat.rotation.x = 0.51; bat.visible = false;
     arms[1].add(bat);
@@ -1360,7 +1443,8 @@ class Stage {
     // 모자 + 챙 + 꼭지 단추 + 뒷머리
     const cap = mesh(G.cap, team, 0, 0.02, 0, true); cap.rotation.x = -0.12; head.add(cap);
     const brim = mesh(G.brim, team, 0, 0.12, 0.34); brim.rotation.x = 0.28; brim.scale.set(1.05, 1.4, 1.05); head.add(brim);
-    head.add(mesh(G.capBtn, M.white, 0, 0.425, -0.05));
+    head.add(mesh(G.capBtn, trimM, 0, 0.425, -0.05));
+    const capS = new T.Mesh(G.capLogo, this.capLogoMat(trimC)); capS.position.set(0, 0.25, 0.36); capS.rotation.x = -0.35; head.add(capS);
     head.add(mesh(G.hair, hairM, 0, 0, 0));
     inner.add(head);
 
@@ -1436,6 +1520,7 @@ class Stage {
     this.trees.visible = true; this.crowd = null; this.board = null;
     this.ballMeshes = [];
     this.batons = [];
+    this.fwq = [];
   }
 
   box(w, h, d, color, x, y, z, opts = {}) {
@@ -1704,6 +1789,8 @@ class Stage {
         for (let b = m.from + 1; b <= m.to; b++) pts.push(bbBasePos(b));
         this.bbPath.set(m.id, pts);
       }
+      if (e.kind === 'hr') this.ceremony('hr', e.batter);
+      else if (e.kind === 'K' && e.pitcher) this.ceremony('k', e.pitcher);
     } else if (e.type === 'run') {
       this.hype = 3.5;
     } else if (e.type === 'halfChange') {
@@ -1769,6 +1856,44 @@ class Stage {
     if (!this.puppet) this.spawnText(gold ? '따악!!' : '딱!', x + 0.6, y + 0.9, z, { color: gold ? '#facc15' : '#ffffff', scale: gold ? 1.3 : 1.0, life: 0.9, vy: 2.2 });
   }
 
+  // 세리머니: 홈런(타자) / 삼진(투수). 폰에도 전달
+  ceremony(kind, id) {
+    const av = this.avatars.get(id);
+    if (!this.puppet && this.fxOut.length < 12) this.fxOut.push(['\u0002' + kind, 0, 0, 0, '', 1, 1, id]);
+    if (!av) return;
+    const u = av.userData, p = av.position, T = this.T;
+    u.celebT = kind === 'hr' ? 5 : 3; u.celebK = kind;
+    if (kind === 'hr') {
+      // 배트 플립
+      const flip = u.bat.clone ? u.bat.clone() : null;
+      if (flip) {
+        flip.visible = true; flip.position.set(p.x, 1.1, p.z); flip.rotation.set(0.5, 0, 1.2);
+        this.scene.add(flip);
+        this.fx.push({ obj: flip, t: 0, life: 1.5, toss: true, v: [-1.2, 7, 1.6], spin: [9, 2, 6] });
+      }
+      // 불꽃놀이
+      for (let i = 0; i < 9; i++) this.fwq.push({ at: this.time + 0.3 + i * 0.32, x: -22 + Math.random() * 44, y: 8 + Math.random() * 5, z: -34 + Math.random() * 8 });
+      this.hype = 5;
+      if (!this.puppet) this.spawnText('🎆 HOME RUN!! 🎆', 0, 3.4, -5, { color: '#facc15', scale: 2.0, life: 3, vy: 0.6 });
+    } else {
+      // 삼진: 투수 발밑 불꽃 고리 + K
+      for (let i = 0; i < 3; i++) setTimeout(() => this.spawnRing(p.x, p.z, i === 1 ? '#facc15' : '#ef4444'), i * 180);
+      this.fwBurst(p.x, 2.2, p.z, 18, ['#ef4444', '#f97316', '#facc15'], 4.5);
+      this.hype = Math.max(this.hype, 3);
+      if (!this.puppet) this.spawnText('🔥 K! 삼진 아웃!', p.x, 3.4, p.z, { color: '#f87171', scale: 1.5, life: 2.4, vy: 0.9 });
+    }
+  }
+  fwBurst(x, y, z, n, colors, speed) {
+    const T = this.T;
+    for (let i = 0; i < n; i++) {
+      const m = new T.Mesh(this.geo.spark, new T.MeshBasicMaterial({ color: colors[i % colors.length], transparent: true, depthWrite: false }));
+      m.position.set(x, y, z);
+      const a = Math.random() * Math.PI * 2, b = Math.acos(Math.random() * 2 - 1), sp = speed * (0.75 + Math.random() * 0.4);
+      this.scene.add(m);
+      this.fx.push({ obj: m, t: 0, life: 1.1 + Math.random() * 0.5, spark: true, g: 3.5, s: speed > 6 ? 4 : 2.2, v: [Math.sin(b) * Math.cos(a) * sp, Math.cos(b) * sp, Math.sin(b) * Math.sin(a) * sp] });
+    }
+  }
+
   spawnRing(x, z, color) {
     const T = this.T;
     const m = new T.Mesh(new T.RingGeometry(0.4, 0.6, 32), new T.MeshBasicMaterial({ color, transparent: true, side: T.DoubleSide }));
@@ -1803,7 +1928,8 @@ class Stage {
     else if (this.mode === 'baseball') b = this.bbBall && this.bbBall.visible ? [[R(this.bbBall.position.x), R(this.bbBall.position.y), R(this.bbBall.position.z)]] : [];
     else if (this.mode === 'relay') b = this.batons.map(m => m.visible ? [R(m.position.x), R(m.position.y), R(m.position.z)] : 0);
     const c = [this.camGoalPos.x, this.camGoalPos.y, this.camGoalPos.z, this.camGoalLook.x, this.camGoalLook.y, this.camGoalLook.z].map(R);
-    return { a, b, c, fx: this.fxOut.splice(0, 12), h: this.hype > 0.5 ? 1 : 0 };
+    const fx = this.fxOut.splice(0, 12).map(f => f.length > 7 ? [f[0], f[1], f[2], f[3], f[4], f[5], f[6], idxOf(f[7])] : f);
+    return { a, b, c, fx, h: this.hype > 0.5 ? 1 : 0 };
   }
   roster(idxOf) {
     const out = [];
@@ -1839,7 +1965,7 @@ class Stage {
     if (this.mode === 'dodge') this.ballMeshes.forEach((m, i) => place(m, b[i]));
     else if (this.mode === 'baseball') place(this.bbBall, b[0]);
     else if (this.mode === 'relay') this.batons.forEach((m, i) => place(m, b[i]));
-    for (const f of S.fx || []) if (String(f[0]).charCodeAt(0) === 1) this.hitFx(f[1] / 10, f[2] / 10, f[3] / 10, +String(f[0]).slice(1)); else this.spawnText(f[0], f[1] / 10, f[2] / 10, f[3] / 10, { color: f[4] || undefined, scale: (f[5] || 1) * 0.9, life: f[6] || 1.4 });
+    for (const f of S.fx || []) if (String(f[0]).charCodeAt(0) === 2) this.ceremony(String(f[0]).slice(1), 'p' + f[7]); else if (String(f[0]).charCodeAt(0) === 1) this.hitFx(f[1] / 10, f[2] / 10, f[3] / 10, +String(f[0]).slice(1)); else this.spawnText(f[0], f[1] / 10, f[2] / 10, f[3] / 10, { color: f[4] || undefined, scale: (f[5] || 1) * 0.9, life: f[6] || 1.4 });
     S.fx = [];
     if (S.h) this.hype = Math.max(this.hype, 1);
     // 카메라: 내 캐릭터를 따라감 (없으면 교실 화면과 같은 시점)
@@ -2081,16 +2207,39 @@ class Stage {
         u.inner.rotation.y = ang;
       } else u.inner.rotation.y = 0;
       if (u.throwT > 0) { u.throwT -= dt; aR.rotation.x = -2.8 + 3.4 * (1 - Math.max(0, u.throwT) / 0.35); }
+      if (u.celebT > 0) {
+        u.celebT -= dt; const tt = this.time;
+        if (u.celebK === 'hr') { // 두 팔 번쩍 흔들며 베이스 돌기
+          u.bat.visible = false; u.inner.rotation.y = 0;
+          aL.rotation.set(-2.9 + Math.sin(tt * 11) * 0.3, 0, 0.35); aR.rotation.set(-2.9 + Math.cos(tt * 11) * 0.3, 0, -0.35);
+          if (!run || run < 0.5) u.inner.position.y = Math.abs(Math.sin(tt * 8)) * 0.35;
+        } else { // 삼진: 주먹 불끈 + 펄쩍 + 한 바퀴
+          const k = 3 - u.celebT;
+          aR.rotation.set(-2.7 + Math.abs(Math.sin(tt * 10)) * 1.3, 0, -0.25);
+          aL.rotation.set(-1.2, 0, 0.6);
+          u.inner.position.y = Math.abs(Math.sin(tt * 7)) * 0.3;
+          u.inner.rotation.y = k < 0.7 ? k / 0.7 * Math.PI * 2 : 0;
+        }
+      }
       u.inner.scale.setScalar(tg.out ? 0.85 : 1);
     }
 
+    for (let i = this.fwq.length - 1; i >= 0; i--) {
+      const w = this.fwq[i];
+      if (this.time < w.at) continue;
+      this.fwq.splice(i, 1);
+      const pal = [['#facc15', '#fde047', '#ffffff'], ['#3b82f6', '#93c5fd', '#ffffff'], ['#ef4444', '#fca5a5', '#facc15'], ['#22c55e', '#86efac', '#ffffff'], ['#a855f7', '#f0abfc', '#ffffff']][Math.floor(Math.random() * 5)];
+      this.fwBurst(w.x, w.y, w.z, this.lite ? 22 : 36, pal, 8);
+      if (this.onBoom) this.onBoom();
+    }
     for (let i = this.fx.length - 1; i >= 0; i--) {
       const f = this.fx[i];
       f.t += dt;
       const a = 1 - f.t / f.life;
       if (f.ring) { f.obj.scale.setScalar(1 + f.t * 6); f.obj.material.opacity = Math.max(0, a); }
       else if (f.flash) { f.obj.scale.setScalar(f.s0 * (1 + f.t * 4)); f.obj.material.opacity = Math.max(0, a); }
-      else if (f.spark) { f.v[1] -= 14 * dt; f.obj.position.x += f.v[0] * dt; f.obj.position.y += f.v[1] * dt; f.obj.position.z += f.v[2] * dt; f.obj.material.opacity = Math.max(0, a); f.obj.scale.setScalar(Math.max(0.2, a)); }
+      else if (f.toss) { f.v[1] -= 12 * dt; f.obj.position.x += f.v[0] * dt; f.obj.position.y = Math.max(0.1, f.obj.position.y + f.v[1] * dt); f.obj.position.z += f.v[2] * dt; if (f.obj.position.y > 0.1) { f.obj.rotation.x += f.spin[0] * dt; f.obj.rotation.y += f.spin[1] * dt; f.obj.rotation.z += f.spin[2] * dt; } }
+      else if (f.spark) { f.v[1] -= (f.g ?? 14) * dt; f.obj.position.x += f.v[0] * dt; f.obj.position.y += f.v[1] * dt; f.obj.position.z += f.v[2] * dt; f.obj.material.opacity = Math.max(0, a); f.obj.scale.setScalar((f.s || 1) * Math.max(0.2, a)); }
       else { f.obj.position.y += f.vy * dt; f.obj.material.opacity = Math.max(0, Math.min(1, a * 2)); }
       if (f.t >= f.life) { this.scene.remove(f.obj); this.disposeObj(f.obj); this.fx.splice(i, 1); }
     }
@@ -2192,7 +2341,7 @@ function store(k, v) { try { if (v === undefined) return localStorage.getItem(k)
 /* ---------- 폰 미리보기용 캐릭터 그림 (SVG) ---------- */
 function lookSVG(lk) {
   lk = cleanLook(lk);
-  const U = LOOK.uni[lk.u][0], S = LOOK.skin[lk.sk], H = LOOK.hair[lk.hc];
+  const U = LOOK.uni[lk.u][0], S = LOOK.skin[lk.sk], H = LOOK.hair[lk.hc], TR = uniTrim(lk.u);
   const ex = lk.ex;
   const brows = ex === 1
     ? '<path d="M64 84 L90 93 M136 84 L110 93" stroke="#1e293b" stroke-width="7" stroke-linecap="round"/>'
@@ -2216,8 +2365,11 @@ function lookSVG(lk) {
   <rect x="72" y="234" width="28" height="12" rx="4" fill="#111827"/><rect x="100" y="234" width="28" height="12" rx="4" fill="#111827"/>
   <rect x="44" y="158" width="22" height="40" rx="11" fill="${U}" transform="rotate(14 55 160)"/><rect x="134" y="158" width="22" height="40" rx="11" fill="${U}" transform="rotate(-14 145 160)"/>
   <circle cx="48" cy="202" r="13" fill="#9a5b2b"/><circle cx="152" cy="200" r="9" fill="${S}"/>
-  <rect x="62" y="150" width="76" height="66" rx="30" fill="${U}"/>
-  <rect x="98" y="156" width="4" height="46" fill="#f8fafc"/><rect x="62" y="200" width="76" height="9" rx="3" fill="#1e293b"/>
+  <rect x="62" y="150" width="76" height="66" rx="30" fill="${U}" stroke="${lk.u === WHITE_UNI ? '#cbd5e1' : 'none'}" stroke-width="2"/>
+  <path d="M68 172 L68 205 L75 205 L75 168 Z M132 172 L132 205 L125 205 L125 168 Z" fill="${TR}"/>
+  <path d="M84 151 L100 170 L116 151 Z" fill="${TR}"/><path d="M89 151 L100 164 L111 151 Z" fill="#334155"/>
+  <text x="100" y="185" text-anchor="middle" font-size="15" font-weight="900" font-style="italic" font-family="Arial Black, sans-serif" fill="${TR}">SEHWA</text>
+  ${lk.n >= 0 ? `<text x="100" y="201" text-anchor="middle" font-size="14" font-weight="900" font-style="italic" font-family="Arial Black, sans-serif" fill="${TR}">${lk.n}</text>` : ''}<rect x="62" y="200" width="76" height="9" rx="3" fill="#1e293b"/>
   <circle cx="100" cy="98" r="63" fill="${H}"/>
   <circle cx="38" cy="104" r="11" fill="${S}"/><circle cx="162" cy="104" r="11" fill="${S}"/>
   <circle cx="100" cy="100" r="60" fill="${S}"/>
@@ -2233,7 +2385,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1212-1020';
+const BUILD = '1212-1038';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -2288,6 +2440,15 @@ const sfx = {
     this.tone(big ? 1450 : 1150, 0.09, 'triangle', 0.22);
     this.tone(big ? 95 : 120, 0.14, 'sine', 0.35);
     if (big) this.tone(1900, 0.18, 'sine', 0.08, 0.02);
+  },
+  // 불꽃놀이 "펑"
+  boom() {
+    const c = this.ctx; if (!c) return;
+    const t0 = c.currentTime, src = this.noise(); src.playbackRate.value = 0.5;
+    const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 700;
+    const g = c.createGain(); g.gain.setValueAtTime(0.5, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.55);
+    src.connect(f).connect(g).connect(c.destination); src.start(t0); src.stop(t0 + 0.6);
+    this.tone(70, 0.3, 'sine', 0.3);
   },
   // 헛스윙 "휙"
   whoosh() {
@@ -2503,6 +2664,7 @@ async function startHost() {
   try {
     const THREE = await import(THREE_URL);
     stage = new Stage(THREE, $('#stage'));
+    stage.onBoom = () => sfx.boom();
   } catch (e) {
     // 3D가 안 되는 컴퓨터여도 접속·경기 진행은 되도록 (점수판만 표시)
     showErr('3D 화면을 켤 수 없어요 (' + (e && e.message || e) + '). 점수판으로만 진행돼요.');
@@ -2532,7 +2694,7 @@ async function startHost() {
     return null;
   };
   // 목록 칩 색: 팀 경기면 팀 색, 아니면 학생이 고른 유니폼 색
-  const colorOf = id => teamColorOf(id) || LOOK.uni[(players.get(id)?.look || {}).u || 0][0];
+  const colorOf = id => { const u = (players.get(id)?.look || {}).u || 0; return teamColorOf(id) || (u === WHITE_UNI ? '#2a4b9b' : LOOK.uni[u][0]); };
   const isOn = id => { const p = players.get(id); return !!p && (p.bot || p.connected); };
 
   /* --- 로비 UI --- */
@@ -2997,7 +3159,7 @@ async function startHost() {
           else { bbMsg = e.text; bbMsgT = 1.1; }
           if (e.land) { sfx.tone(1400, 0.05, 'square', 0.15); sfx.tone(700, 0.08, 'triangle', 0.12, 0.03); } // 딱!
           if (e.kind === 'hr') { sfx.fanfare(); bgm.duck(3500); }
-          else if (e.kind === 'K') sfx.tone(180, 0.3, 'sawtooth', 0.07);
+          else if (e.kind === 'K') { sfx.tone(180, 0.3, 'sawtooth', 0.07); sfx.fanfare(); bgm.duck(2000); }
           break;
         }
         case 'run': {
@@ -3342,6 +3504,7 @@ function startController(code) {
         try {
           const THREE = await import(THREE_URL);
           this.stage = new Stage(THREE, this.el, { lite: true });
+          this.stage.onBoom = () => sfx.boom();
           this.stage.puppet = true;
           if (this.roster) this.stage.applyRoster(this.roster.list);
           if (this.snap) this.onView(this.snap);
@@ -3759,7 +3922,25 @@ function startController(code) {
     };
     loop();
   }
+  let lastCel = 0;
+  function celebrate(k) {
+    const hr = k === 'hr';
+    const o = h('div', { class: 'celeb ' + (hr ? 'hr' : 'kk') },
+      h('div', { class: 'celBig', text: hr ? '⚾ 홈런!!' : '🔥 삼진 아웃!' }),
+      h('div', { class: 'celSub', text: hr ? '배트 플립! 천천히 베이스를 돌아요 🎆' : '나는야 에이스 투수 💪' }));
+    for (let i = 0; i < 40; i++) {
+      const c = h('i', { class: 'conf' });
+      c.style.left = Math.random() * 100 + '%'; c.style.animationDelay = (Math.random() * 0.8) + 's';
+      c.style.background = ['#facc15', '#3b82f6', '#ef4444', '#22c55e', '#ffffff', '#a855f7'][i % 6];
+      o.append(c);
+    }
+    document.body.append(o);
+    buzz(hr ? [120, 60, 120, 60, 300] : [200, 80, 200]);
+    sfx.init(); sfx.fanfare();
+    setTimeout(() => o.remove(), 3600);
+  }
   function updBaseball(s) {
+    if (s.cel && s.cel[1] !== lastCel) { const first = lastCel === 0 && s.sub !== 'result'; lastCel = s.cel[1]; if (!first) celebrate(s.cel[0]); }
     const prev = last.g === 'baseball' ? last : {};
     const tn = TEAM_NAMES[s.team] || '', inn = `${s.inn || 1}회${s.top ? '초' : '말'}`;
     B.top.innerHTML = '';
