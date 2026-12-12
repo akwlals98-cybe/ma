@@ -34,7 +34,9 @@ button{font:inherit;cursor:pointer;border:0;color:inherit}
 #host{position:relative;width:100%;height:100%}
 #stage{position:absolute;inset:0}
 #stage canvas{display:block}
-#lobbyPanel{position:absolute;inset:60px 2.5vw 3vh;display:grid;grid-template-columns:minmax(300px,38%) 1fr;gap:2vw;pointer-events:none}
+#lobbyPanel{position:absolute;inset:60px 2vw 3vh;display:grid;grid-template-columns:minmax(250px,25%) 1fr minmax(360px,36%);gap:1.5vw;pointer-events:none}
+#lobbyPanel>.side{grid-column:3}
+#lobbyPanel>.qrCard{grid-column:1}
 #lobbyPanel>*{pointer-events:auto}
 .qrCard,.side{background:rgba(15,23,42,.86);backdrop-filter:blur(8px);border-radius:24px;padding:2.4vh 1.6vw;box-shadow:0 20px 50px rgba(0,0,0,.35)}
 .qrCard{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.4vh;text-align:center}
@@ -282,6 +284,8 @@ button{font:inherit;cursor:pointer;border:0;color:inherit}
 .tmInfo.hidden{display:none}
 .tmCount{font-weight:800;font-size:14px;padding:4px 10px;border-radius:999px;background:var(--c);color:#fff}
 .heatSum{margin-top:10px;font-size:13px;color:#cbd5e1;display:grid;gap:4px;text-align:left}
+
+.qrCard .qrBox{width:min(100%,38vh)}
 </style>
 </head>
 <body>
@@ -296,6 +300,7 @@ const LOOK = {
   uni: [['#2a4b9b', '세화 파랑'], ['#1e3a8a', '남색'], ['#38bdf8', '하늘'], ['#dc2626', '빨강'], ['#16a34a', '초록'], ['#1f2937', '검정'], ['#ec4899', '핑크'], ['#7c3aed', '보라'], ['#f8fafc', '세화 흰색']],
   skin: ['#f6d2b0', '#e9b98f', '#c98e63', '#8d5a3b'],
   hair: ['#1f1410', '#4a2c18', '#8a5a2b', '#e0b04c', '#b8442b'],
+  hs: ['기본', '스포츠', '단발', '포니테일', '삐죽 머리', '긴 머리', '양갈래'],
   glasses: ['없음', '선글라스', '고글'],
   ex: ['😊 웃음', '😠 진지', '😮 놀람', '😤 이 악물기']
 };
@@ -411,12 +416,12 @@ function cleanLook(lk) {
   return {
     u: i(lk.u, LOOK.uni.length, 0), n: Number.isFinite(n) && n >= 0 && n <= 99 ? n : -1,
     g: i(lk.g, LOOK.glasses.length, 0), eb: lk.eb ? 1 : 0, ex: i(lk.ex, LOOK.ex.length, 0),
-    sk: i(lk.sk, LOOK.skin.length, 0), hc: i(lk.hc, LOOK.hair.length, 0)
+    sk: i(lk.sk, LOOK.skin.length, 0), hc: i(lk.hc, LOOK.hair.length, 0), hs: i(lk.hs, LOOK.hs.length, 0)
   };
 }
 function randomLook() {
   const r = n => Math.floor(Math.random() * n);
-  return { u: r(LOOK.uni.length), n: -1, g: Math.random() < 0.2 ? 1 + r(2) : 0, eb: Math.random() < 0.25 ? 1 : 0, ex: r(3), sk: r(LOOK.skin.length), hc: r(LOOK.hair.length) };
+  return { u: r(LOOK.uni.length), n: -1, g: Math.random() < 0.2 ? 1 + r(2) : 0, eb: Math.random() < 0.25 ? 1 : 0, ex: r(3), sk: r(LOOK.skin.length), hc: r(LOOK.hair.length), hs: r(LOOK.hs.length) };
 }
 
 function shuffle(a) {
@@ -1381,6 +1386,13 @@ class Stage {
       brim: new T.CylinderGeometry(0.25, 0.25, 0.03, 24),
       capBtn: new T.SphereGeometry(0.045, 8, 6),
       hair: new T.SphereGeometry(0.412, 24, 10, Math.PI * 0.95, Math.PI * 1.1, Math.PI * 0.38, Math.PI * 0.3),
+      hairShort: new T.SphereGeometry(0.406, 24, 6, Math.PI * 0.98, Math.PI * 1.04, Math.PI * 0.4, Math.PI * 0.16),
+      hairBob: new T.SphereGeometry(0.43, 28, 12, Math.PI * 0.8, Math.PI * 1.4, Math.PI * 0.36, Math.PI * 0.46),
+      hairLong: new T.SphereGeometry(0.428, 28, 12, Math.PI * 0.85, Math.PI * 1.3, Math.PI * 0.36, Math.PI * 0.5),
+      hairBack: new T.CylinderGeometry(0.36, 0.3, 0.55, 20, 1, true, Math.PI - 1.15, 2.3),
+      hairTail: new T.CapsuleGeometry(0.075, 0.3, 4, 10),
+      hairTie: new T.TorusGeometry(0.07, 0.022, 6, 14),
+      hairSpike: new T.ConeGeometry(0.065, 0.2, 6),
       eye: new T.SphereGeometry(0.058, 12, 10),
       shine: new T.SphereGeometry(0.02, 6, 5),
       brow: new T.BoxGeometry(0.11, 0.024, 0.02),
@@ -1525,6 +1537,33 @@ class Stage {
     if (num >= 0) word(String(num), H * 0.6, 40);
     const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 4;
     return tex;
+  }
+  // 헤어스타일 (모자 아래로 보이는 머리)
+  addHair(head, hs, hairM, mesh) {
+    const T = this.T, G = this.geo;
+    if (!this._hairDS) this._hairDS = {};
+    const two = !hairM.clone ? hairM : this._hairDS[hairM.uuid] || (this._hairDS[hairM.uuid] = Object.assign(hairM.clone(), { side: T.DoubleSide }));
+    if (two !== hairM) this.mat['_hairDS' + hairM.uuid] = two;
+    const tie = this.cachedMat('hairTie', '#ef4444');
+    const tail = (x, y, z, rx, rz, tieY) => {
+      const tl = mesh(G.hairTail, hairM, x, y, z, true); tl.rotation.x = rx; tl.rotation.z = rz || 0; head.add(tl);
+      const tt = mesh(G.hairTie, tie, x, tieY, z + (z < 0 ? 0.03 : 0)); tt.rotation.x = Math.PI / 2 + rx * 0.5; head.add(tt);
+    };
+    if (hs === 1) { head.add(mesh(G.hairShort, two, 0, 0, 0)); return; }
+    if (hs === 2) { head.add(mesh(G.hairBob, two, 0, 0, 0)); return; }
+    if (hs === 5) { head.add(mesh(G.hairLong, two, 0, 0, 0)); head.add(mesh(G.hairBack, two, 0, -0.42, -0.02)); return; }
+    head.add(mesh(G.hair, two, 0, 0, 0));
+    if (hs === 3) tail(0, -0.2, -0.5, 0.32, 0, 0.0);
+    else if (hs === 6) { for (const sd of [-1, 1]) tail(sd * 0.36, -0.2, -0.14, -0.1, sd * 0.3, -0.02); }
+    else if (hs === 4) {
+      const up = new T.Vector3(0, 1, 0);
+      for (let i = 0; i < 7; i++) {
+        const ph = Math.PI * (0.98 + i * 0.173), th = Math.PI * 0.53;
+        const d = new T.Vector3(-Math.cos(ph) * Math.sin(th), Math.cos(th) - 0.15, Math.sin(ph) * Math.sin(th)).normalize();
+        const c = new T.Mesh(G.hairSpike, hairM); c.position.copy(d).multiplyScalar(0.42); c.quaternion.setFromUnitVectors(up, d); c.castShadow = true;
+        head.add(c);
+      }
+    }
   }
   faceMat(look) {
     const key = [look.ex, look.eb, look.sk].join('|');
@@ -1677,7 +1716,7 @@ class Stage {
     const brim = mesh(G.brim, team, 0, 0.12, 0.34); brim.rotation.x = 0.28; brim.scale.set(1.05, 1.4, 1.05); head.add(brim);
     head.add(mesh(G.capBtn, trimM, 0, 0.425, -0.05));
     const capS = new T.Mesh(G.capLogo, this.capLogoMat(trimC)); capS.position.set(0, 0.25, 0.36); capS.rotation.x = -0.35; head.add(capS);
-    head.add(mesh(G.hair, hairM, 0, 0, 0));
+    this.addHair(head, look.hs, hairM, mesh);
     inner.add(head);
 
     const ring = new T.Mesh(this.geo.ring, this.mat.ring);
@@ -1766,6 +1805,7 @@ class Stage {
   }
 
   buildLobby() {
+    this.lobbyLabKey = null;
     this.clearEnv();
     this.mode = 'lobby';
     const T = this.T;
@@ -2463,21 +2503,47 @@ class Stage {
     if (this.puppet) {
       this.puppetTargets(targets);
     } else if (this.mode === 'lobby') {
-      this.orbit += dt * 0.12;
-      const n = ids.length;
-      // 인원이 적으면 가까이, 많으면 멀리서 (캐릭터가 잘 보이게)
-      const maxRad = n <= 12 ? 4 : n <= 28 ? 7.6 : 11.2;
-      const cd = 7 + maxRad * 1.35;
+      // 대기실: 화면 가운데(QR 카드와 설정 창 사이)에 캐릭터들이 카메라를 보고 줄지어 섬.
+      // 선생님이 팀을 짜면 팀별로 왼쪽→오른쪽 무리로 나뉨
+      const n = ids.length, tf = this.lobbyTeam;
+      const groups = [];
+      if (tf) { for (const id of ids) { const t = tf(id); const g = t === undefined || t === null ? 0 : t; (groups[g] = groups[g] || []).push(id); } }
+      else groups.push(ids.slice());
+      const gs = groups.map((g, i) => ({ t: tf ? i : -1, ids: g || [] })).filter(g => g.ids.length);
+      const SX = 1.15, SZ = 1.3, GAP = 1.5;
+      const multi = gs.length > 1;
+      for (const g of gs) { const m = g.ids.length; g.cols = multi ? clamp(Math.ceil(Math.sqrt(m * (gs.length > 2 ? 0.6 : 0.9))), 1, gs.length > 2 ? 3 : 5) : clamp(Math.ceil(Math.sqrt(m * 1.8)), 1, 9); g.rows = Math.ceil(m / g.cols); g.w = (g.cols - 1) * SX; }
+      const totalW = gs.reduce((a, g) => a + g.w, 0) + GAP * Math.max(0, gs.length - 1);
+      const maxRows = Math.max(1, ...gs.map(g => g.rows));
+      let x0 = -totalW / 2;
+      this.lobbyGroups = [];
+      for (const g of gs) {
+        g.ids.forEach((id, k) => {
+          const c = k % g.cols, rw = Math.floor(k / g.cols);
+          const rowN = Math.min(g.cols, g.ids.length - rw * g.cols);
+          const x = x0 + (g.cols - rowN) * SX / 2 + c * SX + (rw % 2 ? 0.25 : 0);
+          targets.set(id, { x, z: 1.5 - rw * SZ, face: 0, y: 0, label: true, hop: this.lobbyHop && this.lobbyHop.has(id) });
+        });
+        this.lobbyGroups.push({ t: g.t, x: x0 + g.w / 2 });
+        x0 += g.w + GAP;
+      }
+      // 팀 이름표 (팀을 짰을 때만)
+      const lk = this.lobbyGroups.filter(g => g.t >= 0).map(g => g.t + ':' + g.x.toFixed(1)).join('|');
+      if (lk !== this.lobbyLabKey) {
+        this.lobbyLabKey = lk;
+        for (const sp of this.lobbyLabs || []) { if (sp.parent) { sp.parent.remove(sp); this.disposeObj(sp); } }
+        this.lobbyLabs = [];
+        for (const g of this.lobbyGroups) if (g.t >= 0) {
+          const sp = this.textSprite(TEAM_NAMES[g.t], { size: 60, scale: 0.6, bg: TEAM_COLORS[g.t] });
+          sp.position.set(g.x, 0.3, 2.75); this.env.add(sp); this.lobbyLabs.push(sp);
+        }
+      }
+      const span = Math.max(totalW + 1.6, maxRows * SZ * 1.1, 4.5);
+      const d = 2 + span * 1.6;
+      const sh = d * 0.06; // 화면에서 살짝 왼쪽(가운데 빈 칸)에 오도록
+      const cz = 1.5 - (maxRows - 1) * SZ / 2;
       if (this.camOverride) this.setCam(...this.camOverride);
-      else this.setCam(Math.sin(this.orbit) * cd, 3 + maxRad * 0.55, Math.cos(this.orbit) * cd, 0, 0.9, 0);
-      ids.forEach((id, i) => {
-        const ring = i < 12 ? 0 : i < 28 ? 1 : 2;
-        const startIdx = ring === 0 ? 0 : ring === 1 ? 12 : 28;
-        const cnt = ring === 0 ? Math.min(n, 12) : ring === 1 ? Math.min(n - 12, 16) : n - 28;
-        const rad = 4 + ring * 3.6;
-        const a = ((i - startIdx) / Math.max(1, cnt)) * Math.PI * 2 + ring * 0.3;
-        targets.set(id, { x: Math.cos(a) * rad, z: Math.sin(a) * rad, face: Math.atan2(-Math.cos(a), -Math.sin(a)) + Math.PI, y: 0.3, hop: true });
-      });
+      else this.setCam(sh, 1.6 + d * 0.62, cz + d * 0.85, sh, 1.0, cz - 0.3);
     } else if (this.mode === 'relay' && sim) {
       const L = sim.LEG;
       this.setCam(0, 21, 33, 0, 0, 1.5);
@@ -2853,6 +2919,14 @@ function store(k, v) { try { if (v === undefined) return localStorage.getItem(k)
 function lookSVG(lk) {
   lk = cleanLook(lk);
   const U = LOOK.uni[lk.u][0], S = LOOK.skin[lk.sk], H = LOOK.hair[lk.hc], TR = uniTrim(lk.u);
+  const hairBack = [
+    '', '',
+    `<path d="M33 96 Q31 162 62 160 L138 160 Q169 162 167 96 Z" fill="${H}"/>`,
+    `<ellipse cx="168" cy="122" rx="12" ry="28" fill="${H}" transform="rotate(-18 168 122)"/><rect x="157" y="94" width="18" height="7" rx="3" fill="#ef4444" transform="rotate(-18 166 97)"/>`,
+    `<path d="M34 92 L18 84 L37 104 L16 112 L40 118 Z M166 92 L182 84 L163 104 L184 112 L160 118 Z" fill="${H}"/>`,
+    `<path d="M36 96 Q30 200 64 206 L136 206 Q170 200 164 96 Z" fill="${H}"/>`,
+    `<ellipse cx="34" cy="140" rx="11" ry="25" fill="${H}" transform="rotate(14 34 140)"/><ellipse cx="166" cy="140" rx="11" ry="25" fill="${H}" transform="rotate(-14 166 140)"/><rect x="26" y="114" width="16" height="6" rx="3" fill="#ef4444"/><rect x="158" y="114" width="16" height="6" rx="3" fill="#ef4444"/>`
+  ][lk.hs] || '';
   let faceImg = '';
   try { const c = document.createElement('canvas'); c.width = 512; c.height = 320; drawFace(c.getContext('2d'), 512, 320, lk, S); faceImg = `<image href="${c.toDataURL()}" x="30" y="61" width="140" height="78" preserveAspectRatio="none"/>`; } catch (e) { }
   const ex = lk.ex;
@@ -2883,7 +2957,7 @@ function lookSVG(lk) {
   <path d="M84 151 L100 170 L116 151 Z" fill="${TR}"/><path d="M89 151 L100 164 L111 151 Z" fill="#334155"/>
   <text x="100" y="185" text-anchor="middle" font-size="15" font-weight="900" font-style="italic" font-family="Arial Black, sans-serif" fill="${TR}">SEHWA</text>
   ${lk.n >= 0 ? `<text x="100" y="201" text-anchor="middle" font-size="14" font-weight="900" font-style="italic" font-family="Arial Black, sans-serif" fill="${TR}">${lk.n}</text>` : ''}<rect x="62" y="200" width="76" height="9" rx="3" fill="#1e293b"/>
-  <circle cx="100" cy="98" r="63" fill="${H}"/>
+  ${hairBack}<circle cx="100" cy="98" r="${lk.hs === 1 ? 61 : 63}" fill="${H}"/>
   <circle cx="38" cy="104" r="11" fill="${S}"/><circle cx="162" cy="104" r="11" fill="${S}"/>
   <circle cx="100" cy="100" r="60" fill="${S}"/>
   ${faceImg}${glasses}
@@ -2894,7 +2968,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1212-1303';
+const BUILD = '1212-1327';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -3363,11 +3437,14 @@ async function startHost() {
       mix.onclick = () => { handTeams.clear(); fillHandTeams(); refreshLobby(); };
       info.append(mix);
     }
+    stage.lobbyTeam = hand ? (id => handTeams.get(id)) : null;
     stage.syncAvatars(players, teamColorOf);
   }
   const nTeams = () => mode === 'relay' ? teamCount : 2;
+  let handN = 0;
   function fillHandTeams() { // 아직 팀이 없거나 팀 수가 줄어든 학생은 인원이 적은 팀으로
     const n = nTeams();
+    if (n !== handN) { handTeams.clear(); handN = n; } // 팀 수가 바뀌면 새로 고르게 나눔
     for (const id of [...handTeams.keys()]) if (!players.has(id)) handTeams.delete(id);
     const cnt = Array(n).fill(0);
     for (const t of handTeams.values()) if (t < n) cnt[t]++;
@@ -4311,6 +4388,7 @@ function startController(code) {
       sec('아이블랙 (눈 밑 까만 줄)', opt('eb', ['없음', '그리기'], label)),
       sec('피부색', opt('sk', LOOK.skin, swatch)),
       sec('머리색', opt('hc', LOOK.hair, swatch)),
+      sec('헤어스타일', opt('hs', LOOK.hs, label)),
       h('p', { class: 'muted', text: '고르면 교실 화면의 내 캐릭터도 바로 바뀌어요!' }),
       onTap(h('button', { class: 'big', text: '👋 손 흔들기' }), () => { send({ t: 'cheer' }); buzz(30); }));
     drawLook();
