@@ -52,7 +52,7 @@ button{font:inherit;cursor:pointer;border:0;color:inherit}
 .listHead{display:flex;align-items:center;gap:8px;font-size:clamp(18px,2.4vh,26px);font-weight:800}
 .listHead b{color:#fde047}
 .sp{flex:1}
-.plist{flex:1;min-height:0;overflow:auto;display:flex;flex-wrap:wrap;align-content:flex-start;gap:8px}
+.plist{flex:1;min-height:16vh;overflow:auto;display:flex;flex-wrap:wrap;align-content:flex-start;gap:8px}
 .empty{color:#64748b;margin:auto;font-size:18px}
 .chip{display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;background:#1e293b;font-size:clamp(15px,2vh,22px);font-weight:700;animation:popin .35s}
 .chip i{width:12px;height:12px;border-radius:50%;background:var(--c)}
@@ -1863,7 +1863,7 @@ class Stage {
   }
 
   buildLobby() {
-    this.lobbyLabKey = null;
+    this.lobbyLabKey = null; this.lobbyRiserKey = null;
     this.clearEnv();
     this.mode = 'lobby';
     const T = this.T;
@@ -2568,7 +2568,7 @@ class Stage {
       if (tf) { for (const id of ids) { const t = tf(id); const g = t === undefined || t === null ? 0 : t; (groups[g] = groups[g] || []).push(id); } }
       else groups.push(ids.slice());
       const gs = groups.map((g, i) => ({ t: tf ? i : -1, ids: g || [] })).filter(g => g.ids.length);
-      const SX = 1.15, SZ = 1.3, GAP = 1.5;
+      const SX = 1.2, SZ = 1.1, GAP = 1.9, RISE = 0.7; // 뒷줄은 단 위에 (단체사진처럼)
       const multi = gs.length > 1;
       for (const g of gs) { const m = g.ids.length; g.cols = multi ? clamp(Math.ceil(Math.sqrt(m * (gs.length > 2 ? 0.6 : 0.9))), 1, gs.length > 2 ? 3 : 5) : clamp(Math.ceil(Math.sqrt(m * 1.8)), 1, 9); g.rows = Math.ceil(m / g.cols); g.w = (g.cols - 1) * SX; }
       const totalW = gs.reduce((a, g) => a + g.w, 0) + GAP * Math.max(0, gs.length - 1);
@@ -2579,8 +2579,8 @@ class Stage {
         g.ids.forEach((id, k) => {
           const c = k % g.cols, rw = Math.floor(k / g.cols);
           const rowN = Math.min(g.cols, g.ids.length - rw * g.cols);
-          const x = x0 + (g.cols - rowN) * SX / 2 + c * SX + (rw % 2 ? 0.25 : 0);
-          targets.set(id, { x, z: 1.5 - rw * SZ, face: 0, y: 0, label: true, hop: this.lobbyHop && this.lobbyHop.has(id) });
+          const x = x0 + (g.cols - rowN) * SX / 2 + c * SX + (rw % 2 ? SX / 2 : 0);
+          targets.set(id, { x, z: 1.5 - rw * SZ, face: 0, y: rw * RISE, label: true, hop: this.lobbyHop && this.lobbyHop.has(id) });
         });
         this.lobbyGroups.push({ t: g.t, x: x0 + g.w / 2 });
         x0 += g.w + GAP;
@@ -2597,11 +2597,25 @@ class Stage {
         }
       }
       const span = Math.max(totalW + 1.6, maxRows * SZ * 1.1, 4.5);
-      const d = 2 + span * 1.6;
+      // 계단식 단 (뒷줄이 앞줄 머리에 가리지 않게)
+      const rk = maxRows + ':' + totalW.toFixed(1);
+      if (rk !== this.lobbyRiserKey) {
+        this.lobbyRiserKey = rk;
+        for (const m of this.lobbyRisers || []) if (m.parent) { m.parent.remove(m); this.disposeObj(m); }
+        this.lobbyRisers = [];
+        for (let rw = 1; rw < maxRows; rw++) {
+          const m = new this.T.Mesh(new this.T.BoxGeometry(totalW + 1.6, rw * RISE, SZ), this.cachedMat('riser' + (rw % 2), rw % 2 ? '#e2e8f0' : '#cbd5e1'));
+          m.position.set(0, rw * RISE / 2 + 0.3, 1.5 - rw * SZ); m.receiveShadow = true; m.castShadow = true;
+          this.env.add(m); this.lobbyRisers.push(m);
+        }
+      }
+      // 정면에서 살짝 위: 꾸민 얼굴·유니폼이 잘 보이게
+      const hgt = (maxRows - 1) * RISE;
+      const d = (3 + span * 1.35) * (gs.length > 2 ? 1.12 : 1);
       const sh = d * 0.06; // 화면에서 살짝 왼쪽(가운데 빈 칸)에 오도록
       const cz = 1.5 - (maxRows - 1) * SZ / 2;
       if (this.camOverride) this.setCam(...this.camOverride);
-      else this.setCam(sh, 1.6 + d * 0.62, cz + d * 0.85, sh, 1.0, cz - 0.3);
+      else this.setCam(sh, 1.7 + hgt * 0.6 + d * 0.14, cz + d, sh, 1.15 + hgt * 0.5, cz);
     } else if (this.mode === 'relay' && sim) {
       const L = sim.LEG;
       this.setCam(0, 21, 33, 0, 0, 1.5);
@@ -2831,6 +2845,15 @@ class Stage {
       u.label.visible = (this.mode !== 'relay' && this.mode !== 'sprint' && this.mode !== 'baseball') || !!tg.label;
       // 야구: 타격 자세 / 스윙 / 투구 동작
       lL.rotation.z = 0; lR.rotation.z = 0;
+      // 대기실: 이름표를 가슴에 달아 뒷줄 얼굴을 가리지 않게
+      const lobbyLab = this.mode === 'lobby';
+      if (u.label && u.lobbyLab !== lobbyLab) {
+        u.lobbyLab = lobbyLab;
+        if (!u.labScale) u.labScale = u.label.scale.clone();
+        u.label.position.set(0, lobbyLab ? 0.66 : 2.1, lobbyLab ? 0.34 : 0);
+        u.label.scale.copy(u.labScale).multiplyScalar(lobbyLab ? 0.72 : 1);
+        if (u.label.material) { u.label.material.depthTest = lobbyLab; u.label.material.needsUpdate = true; }
+      }
       const onMound = this.mode === 'baseball' && run < 0.5 && !tg.bat && Math.abs(av.position.x - BB_MOUND[0]) < 1.4 && Math.abs(av.position.z - BB_MOUND[1]) < 1.4;
       u.bat.visible = !!tg.bat;
       u.lefty = !!tg.lefty;
@@ -3029,7 +3052,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1212-1339';
+const BUILD = '1212-1653';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
