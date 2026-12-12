@@ -274,6 +274,14 @@ button{font:inherit;cursor:pointer;border:0;color:inherit}
 @keyframes celIn{from{opacity:0}to{opacity:1}}
 @keyframes celPop{0%{transform:scale(.2) rotate(-10deg)}100%{transform:scale(1) rotate(0)}}
 @keyframes confFall{to{transform:translateY(110vh) rotate(720deg)}}
+
+.chip .kickX{margin-left:6px;opacity:.55;font-size:12px;padding:0 3px;border-radius:6px}
+.chip .kickX:hover{opacity:1;background:rgba(0,0,0,.25)}
+.chip.teamchip{border:2px solid var(--c);background:color-mix(in srgb,var(--c) 30%,#0f172a)}
+.tmInfo{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 2px}
+.tmInfo.hidden{display:none}
+.tmCount{font-weight:800;font-size:14px;padding:4px 10px;border-radius:999px;background:var(--c);color:#fff}
+.heatSum{margin-top:10px;font-size:13px;color:#cbd5e1;display:grid;gap:4px;text-align:left}
 </style>
 </head>
 <body>
@@ -289,10 +297,113 @@ const LOOK = {
   skin: ['#f6d2b0', '#e9b98f', '#c98e63', '#8d5a3b'],
   hair: ['#1f1410', '#4a2c18', '#8a5a2b', '#e0b04c', '#b8442b'],
   glasses: ['없음', '선글라스', '고글'],
-  ex: ['😊 웃음', '😠 진지', '😮 놀람']
+  ex: ['😊 웃음', '😠 진지', '😮 놀람', '😤 이 악물기']
 };
+// 팀 나누기: assign(Map id→팀번호)이 있으면 선생님이 짠 대로, 빈 사람은 인원이 적은 팀에
+function teamSplit(ids, n, assign) {
+  const teams = Array.from({ length: n }, () => []);
+  const rest = [];
+  for (const id of shuffle(ids.slice())) {
+    const a = assign && assign.get(id);
+    if (typeof a === 'number' && a >= 0 && a < n) teams[a].push(id); else rest.push(id);
+  }
+  for (const id of rest) { let m = 0; for (let i = 1; i < n; i++) if (teams[i].length < teams[m].length) m = i; teams[m].push(id); }
+  return teams;
+}
 const WHITE_UNI = 8;
 function uniTrim(u) { return u === WHITE_UNI ? '#2a4b9b' : '#ffffff'; }
+// 얼굴 그리기 (만화풍 큰 눈 · 굵은 눈썹 · 표정). W×H 캔버스, 배경은 투명
+function drawFace(x, W, H, lk, skin) {
+  const ex = lk.ex, S = W / 512;
+  const eyeY = H * 0.575, eyeDX = W * 0.15, rx = 38 * S, ry = (ex === 2 ? 54 : 50) * S;
+  x.lineCap = 'round'; x.lineJoin = 'round';
+  // 볼터치
+  x.fillStyle = 'rgba(251,113,133,.35)';
+  for (const s of [-1, 1]) { x.beginPath(); x.ellipse(W / 2 + s * W * 0.215, H * 0.75, 26 * S, 13 * S, 0, 0, Math.PI * 2); x.fill(); }
+  for (const s of [-1, 1]) {
+    const cx = W / 2 + s * eyeDX, cy = eyeY;
+    const squint = ex === 1 ? 0.3 : ex === 3 ? 0.42 : 0; // 위 눈꺼풀 내려오기
+    // 흰자 (아몬드)
+    x.save();
+    x.beginPath();
+    x.moveTo(cx - rx, cy + ry * 0.1);
+    x.bezierCurveTo(cx - rx, cy - ry * 1.05, cx + rx, cy - ry * 1.05, cx + rx, cy + ry * 0.1);
+    x.bezierCurveTo(cx + rx * 0.95, cy + ry * 0.95, cx - rx * 0.95, cy + ry * 0.95, cx - rx, cy + ry * 0.1);
+    x.closePath();
+    x.fillStyle = '#ffffff'; x.fill();
+    x.clip();
+    // 눈동자 + 동공 + 반짝임
+    const ir = ex === 2 ? rx * 0.62 : rx * 0.86, iy = cy + ry * 0.12, ix = cx + s * rx * (ex === 1 || ex === 3 ? -0.12 : 0.05);
+    const g = x.createRadialGradient(ix, iy - ir * 0.4, ir * 0.1, ix, iy, ir);
+    g.addColorStop(0, '#8a5a2b'); g.addColorStop(0.65, '#4a2a12'); g.addColorStop(1, '#1f1007');
+    x.fillStyle = g; x.beginPath(); x.ellipse(ix, iy, ir, ir * 1.12, 0, 0, Math.PI * 2); x.fill();
+    x.fillStyle = '#0b0603'; x.beginPath(); x.ellipse(ix, iy + ir * 0.05, ir * 0.42, ir * 0.5, 0, 0, Math.PI * 2); x.fill();
+    x.fillStyle = '#fff'; x.beginPath(); x.ellipse(ix - ir * 0.38, iy - ir * 0.45, ir * 0.3, ir * 0.36, 0, 0, Math.PI * 2); x.fill();
+    x.beginPath(); x.arc(ix + ir * 0.35, iy + ir * 0.4, ir * 0.13, 0, Math.PI * 2); x.fill();
+    // 눈꺼풀 (진지·이 악물기: 안쪽이 더 내려온 매서운 눈)
+    if (squint) {
+      x.fillStyle = skin;
+      x.beginPath();
+      x.moveTo(cx - rx * 1.2, cy - ry * 1.3);
+      x.lineTo(cx + rx * 1.2, cy - ry * 1.3);
+      const inner = cy - ry + ry * 2 * squint * 1.35, outer = cy - ry + ry * 2 * squint * 0.55;
+      x.lineTo(cx + rx * 1.2, s > 0 ? outer : inner);
+      x.lineTo(cx - rx * 1.2, s > 0 ? inner : outer);
+      x.closePath(); x.fill();
+    }
+    x.restore();
+    // 윗 속눈썹 라인 (굵게 + 바깥쪽 꼬리)
+    x.strokeStyle = '#140a04'; x.lineWidth = 9 * S;
+    x.beginPath();
+    if (squint) {
+      const inner = cy - ry + ry * 2 * squint * 1.35, outer = cy - ry + ry * 2 * squint * 0.55;
+      x.moveTo(cx - s * rx * 1.05, inner); x.lineTo(cx + s * rx * 1.1, outer - 2 * S); x.lineTo(cx + s * rx * 1.35, outer - 9 * S);
+    } else {
+      x.moveTo(cx - s * rx * 1.02, cy + ry * 0.05);
+      x.bezierCurveTo(cx - s * rx * 0.9, cy - ry * 1.02, cx + s * rx * 0.9, cy - ry * 1.02, cx + s * rx * 1.08, cy - ry * 0.05);
+      x.lineTo(cx + s * rx * 1.38, cy - ry * 0.32);
+    }
+    x.stroke();
+    // 아래 라인 (짧고 얇게)
+    x.lineWidth = 3 * S; x.strokeStyle = 'rgba(20,10,4,.7)';
+    x.beginPath(); x.moveTo(cx + s * rx * 0.2, cy + ry * 0.88); x.quadraticCurveTo(cx + s * rx * 0.75, cy + ry * 0.7, cx + s * rx * 0.98, cy + ry * 0.25); x.stroke();
+    // 눈썹 (굵은 붓 터치)
+    x.fillStyle = '#140a04';
+    const by = ex === 2 ? cy - ry * 1.75 : cy - ry * 1.38;
+    const tilt = ex === 1 ? 0.5 : ex === 3 ? 0.62 : ex === 2 ? -0.15 : -0.08; // +: 안쪽이 내려감
+    const iX = cx - s * rx * 1.05, oX = cx + s * rx * 1.2;
+    const iY = by + tilt * ry * 0.9, oY = by - tilt * ry * 0.45;
+    const th = 13 * S;
+    x.beginPath();
+    x.moveTo(iX, iY + th * 0.55);
+    x.quadraticCurveTo((iX + oX) / 2, Math.min(iY, oY) - th * (ex === 0 ? 1.2 : 0.6), oX, oY);
+    x.quadraticCurveTo((iX + oX) / 2, Math.min(iY, oY) + th * (ex === 0 ? 0.2 : 0.7), iX, iY + th * 1.6);
+    x.closePath(); x.fill();
+  }
+  // 아이블랙
+  if (lk.eb) { x.fillStyle = '#111827'; for (const s of [-1, 1]) { x.beginPath(); x.roundRect ? x.roundRect(W / 2 + s * eyeDX - 26 * S, H * 0.74, 52 * S, 11 * S, 5 * S) : x.rect(W / 2 + s * eyeDX - 26 * S, H * 0.74, 52 * S, 11 * S); x.fill(); } }
+  // 코
+  x.strokeStyle = 'rgba(120,60,30,.45)'; x.lineWidth = 4 * S;
+  x.beginPath(); x.moveTo(W / 2 - 4 * S, H * 0.7); x.quadraticCurveTo(W / 2 + 3 * S, H * 0.725, W / 2 - 2 * S, H * 0.745); x.stroke();
+  // 입
+  const my = H * 0.83;
+  x.strokeStyle = '#4a1d0e'; x.lineWidth = 5 * S;
+  if (ex === 0) { // 활짝 웃는 입
+    x.fillStyle = '#7f1d1d'; x.beginPath(); x.moveTo(W / 2 - 24 * S, my - 6 * S); x.quadraticCurveTo(W / 2, my - 2 * S, W / 2 + 24 * S, my - 6 * S); x.quadraticCurveTo(W / 2 + 18 * S, my + 22 * S, W / 2, my + 22 * S); x.quadraticCurveTo(W / 2 - 18 * S, my + 22 * S, W / 2 - 24 * S, my - 6 * S); x.closePath(); x.fill();
+    x.fillStyle = '#fff'; x.beginPath(); x.moveTo(W / 2 - 20 * S, my - 4 * S); x.quadraticCurveTo(W / 2, my, W / 2 + 20 * S, my - 4 * S); x.lineTo(W / 2 + 17 * S, my + 3 * S); x.quadraticCurveTo(W / 2, my + 6 * S, W / 2 - 17 * S, my + 3 * S); x.closePath(); x.fill();
+    x.fillStyle = '#f87171'; x.beginPath(); x.ellipse(W / 2, my + 16 * S, 11 * S, 6 * S, 0, 0, Math.PI * 2); x.fill();
+  } else if (ex === 1) { // 꾹 다문 입 (살짝 삐죽)
+    x.beginPath(); x.moveTo(W / 2 - 15 * S, my + 4 * S); x.quadraticCurveTo(W / 2, my - 3 * S, W / 2 + 15 * S, my + 4 * S); x.stroke();
+  } else if (ex === 2) { // 놀란 입
+    x.fillStyle = '#7f1d1d'; x.beginPath(); x.ellipse(W / 2, my + 4 * S, 10 * S, 13 * S, 0, 0, Math.PI * 2); x.fill();
+  } else { // 이 악물기
+    x.fillStyle = '#fff'; x.beginPath(); x.roundRect ? x.roundRect(W / 2 - 25 * S, my - 7 * S, 50 * S, 18 * S, 6 * S) : x.rect(W / 2 - 25 * S, my - 7 * S, 50 * S, 18 * S); x.fill();
+    x.lineWidth = 3.5 * S; x.stroke();
+    x.beginPath(); x.moveTo(W / 2 - 25 * S, my + 2 * S); x.lineTo(W / 2 + 25 * S, my + 2 * S);
+    for (const k of [-12, 0, 12]) { x.moveTo(W / 2 + k * S, my - 7 * S); x.lineTo(W / 2 + k * S, my + 11 * S); }
+    x.stroke();
+  }
+}
 function cleanLook(lk) {
   lk = lk && typeof lk === 'object' ? lk : {};
   const i = (v, max, def) => { v = Math.floor(+v); return Number.isFinite(v) && v >= 0 && v < max ? v : def; };
@@ -325,7 +436,7 @@ function angleDiff(a, b) {
 
 /* ---------- 왕복 이어달리기 ---------- */
 class RelaySim {
-  constructor(ids, teamCount) {
+  constructor(ids, teamCount, assign) {
     this.type = 'relay';
     this.LEG = 34;
     this.events = [];
@@ -335,11 +446,10 @@ class RelaySim {
     for (let t = 0; t < teamCount; t++) {
       this.teams.push({ idx: t, members: [], order: [], leg: 0, pos: 0, vel: 0, finished: false, rank: 0, cheer: 0, time: 0, idle: 0 });
     }
-    shuffle(ids.slice()).forEach((id, i) => {
-      const t = i % teamCount;
+    teamSplit(ids, teamCount, assign).forEach((list, t) => list.forEach(id => {
       this.teams[t].members.push(id);
       this.pTeam.set(id, t);
-    });
+    }));
     const maxN = Math.max(2, ...this.teams.map(t => t.members.length));
     this.totalLegs = maxN; // 인원이 적은 팀은 앞 주자가 한 번 더 뜀
     for (const t of this.teams) {
@@ -428,14 +538,14 @@ class RelaySim {
 
 /* ---------- 100m 달리기 ---------- */
 class SprintSim {
-  constructor(ids) {
+  constructor(ids, lanes) {
     this.type = 'sprint';
     this.LEN = 100;
     this.LIMIT = 45; // 45초가 지나면 경기 종료 (안 뛰는 학생 때문에 끝나지 않는 것 방지)
     this.events = [];
     this.r = new Map();
     shuffle(ids.slice()).forEach((id, i) => this.r.set(id, { id, lane: i, pos: 0, vel: 0, fin: 0, rank: 0 }));
-    this.lanes = this.r.size;
+    this.lanes = Math.max(lanes || 0, this.r.size);
     this.phase = 'countdown';
     this.count = 3.5;
     this.time = 0;
@@ -487,16 +597,93 @@ class SprintSim {
   }
 }
 
+/* ---------- 100m 대회: 한 번에 전부 / 예선 조 → 결승 ---------- */
+class SprintMeet {
+  constructor(ids, mode) {
+    this.type = 'sprint';
+    this.LEN = 100;
+    this.events = [];
+    const n = ids.length;
+    this.mode = mode === 'heats' && n >= 6 ? 'heats' : 'all';
+    if (this.mode === 'heats') {
+      const hn = Math.max(2, Math.ceil(n / 8));
+      const sh = shuffle(ids.slice());
+      this.heats = Array.from({ length: hn }, () => []);
+      sh.forEach((id, i) => this.heats[i % hn].push(id));
+      this.qual = hn === 2 ? 4 : 3; // 조별 결승 진출 인원
+      this.qual = Math.min(this.qual, Math.min(...this.heats.map(h => h.length)) - 1);
+      this.lanes = Math.max(...this.heats.map(h => h.length), hn * this.qual);
+    } else { this.heats = [ids.slice()]; this.lanes = n; }
+    this.heatOf = new Map(); this.heats.forEach((h, i) => h.forEach(id => this.heatOf.set(id, i)));
+    this.results = []; // 조별 기록
+    this.finalists = null;
+    this.stageIdx = 0; // 0..heats-1 예선, heats.length = 결승
+    this.brk = 0;
+    this.cur = new SprintSim(this.heats[0], this.lanes);
+  }
+  get isFinal() { return this.mode === 'all' || this.stageIdx >= this.heats.length; }
+  get label() { return this.mode === 'all' ? '100m 달리기' : this.isFinal ? '🏆 결승' : `예선 ${this.stageIdx + 1}조`; }
+  get r() { return this.cur.r; }
+  get phase() { return this.brk > 0 ? 'break' : this.done ? 'done' : this.cur.phase; }
+  get count() { return this.cur.count; }
+  get time() { return this.cur.time; }
+  drain() { const e = this.events; this.events = []; return e; }
+  step(id) { this.cur.step(id); }
+  board() { return this.cur.board(); }
+  update(dt, isOn) {
+    if (this.done) return;
+    if (this.brk > 0) {
+      this.brk -= dt;
+      if (this.brk <= 0) {
+        this.brk = 0;
+        this.stageIdx++;
+        const ids = this.isFinal ? this.finalists : this.heats[this.stageIdx];
+        this.cur = new SprintSim(ids, this.lanes);
+        this.events.push({ type: 'heatStart', label: this.label });
+      }
+      return;
+    }
+    this.cur.update(dt, isOn);
+    for (const e of this.cur.drain()) {
+      if (e.type !== 'over') { this.events.push(e); continue; }
+      if (this.isFinal) { this.done = true; this.events.push({ type: 'over' }); continue; }
+      // 예선 한 조 끝
+      const b = this.cur.board();
+      this.results[this.stageIdx] = b.map(q => ({ id: q.id, fin: q.fin, rank: q.rank }));
+      const q = b.filter(x => x.fin).slice(0, this.qual).map(x => x.id);
+      (this.finalists = this.finalists || []).push(...q);
+      const last = this.stageIdx === this.heats.length - 1;
+      this.events.push({ type: 'heatDone', label: this.label, qual: q, last });
+      this.brk = last ? 6 : 5;
+    }
+  }
+  status(id) {
+    const inCur = this.cur.r.has(id) && this.brk === 0;
+    if (inCur) { const s = this.cur.status(id); s.label = this.label; return s; }
+    const h = this.heatOf.get(id);
+    if (h === undefined) return { g: 'sprint', spectator: 1, sub: 'wait', title: '이번 판은 응원만!', note: '다음 판부터 함께 달려요' };
+    let title, note;
+    const myRes = this.results[h] && this.results[h].find(x => x.id === id);
+    const isFin = this.finalists && this.finalists.includes(id);
+    if (this.mode === 'heats' && !this.isFinal && h > this.stageIdx) { title = `나는 예선 ${h + 1}조 🏃`; note = this.brk > 0 ? '곧 다음 조가 출발해요' : `지금은 ${this.stageIdx + 1}조 경기 중 · 친구를 응원해요!`; }
+    else if (myRes && isFin) { title = '🎉 결승 진출!'; note = `예선 ${h + 1}조 ${myRes.rank}등 (${myRes.fin.toFixed(2)}초) · 결승을 기다려요`; }
+    else if (myRes) { title = '예선 탈락 😢'; note = myRes.fin ? `예선 ${h + 1}조 ${myRes.rank}등 (${myRes.fin.toFixed(2)}초) · 결승을 응원해요!` : '결승을 응원해요!'; }
+    else { title = '응원해요! 📣'; note = ''; }
+    return { g: 'sprint', spectator: 1, sub: 'wait', title, note };
+  }
+}
+
 /* ---------- 피구 ---------- */
 const DG = { hx: 12, hz: 7, oin: 13, oout: 16 }; // 경기장 (예전보다 약 30% 작게)
 
 class DodgeSim {
-  constructor(ids) {
+  constructor(ids, assign) {
     this.type = 'dodge';
     this.events = [];
     this.p = new Map();
-    shuffle(ids.slice()).forEach((id, i) => {
-      const team = i % 2;
+    const tl = teamSplit(ids, 2, assign);
+    [...tl[0], ...tl[1]].forEach(id => {
+      const team = tl[0].includes(id) ? 0 : 1;
       this.p.set(id, { id, team, x: 0, z: 0, vx: 0, vz: 0, ix: 0, iz: 0, status: 'in', ball: -1, catchT: 0, catchCd: 0, face: team === 0 ? Math.PI / 2 : -Math.PI / 2, hits: 0, catches: 0 });
     });
     for (const team of [0, 1]) {
@@ -767,12 +954,12 @@ const BB_FIELD = [[0.6, 1.8], [9.5, -10.5], [4.2, -15.5], [-4.2, -15.5], [-9.5, 
 const BB_MOUND = [0, -6.3];
 
 class BaseballSim {
-  constructor(ids, innings) {
+  constructor(ids, innings, assign) {
     this.type = 'baseball';
     this.events = [];
     this.innings = innings || 3;
     this.teams = [0, 1].map(idx => ({ idx, order: [], up: 0, pitcher: null, score: 0, runs: [] }));
-    shuffle(ids.slice()).forEach((id, i) => this.teams[i % 2].order.push(id));
+    teamSplit(ids, 2, assign).forEach((list, i) => this.teams[i].order.push(...list));
     this.pTeam = new Map();
     for (const t of this.teams) {
       t.order.forEach(id => this.pTeam.set(id, t.idx));
@@ -1189,6 +1376,7 @@ class Stage {
       glovePocket: new T.CircleGeometry(0.07, 16),
       gloveWeb: new T.BoxGeometry(0.07, 0.07, 0.015),
       head: new T.SphereGeometry(0.4, 28, 22),
+      face: new T.SphereGeometry(0.403, 36, 20, Math.PI / 2 - 1.2, 2.4, 0.9, 1.3),
       cap: new T.SphereGeometry(0.418, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.43),
       brim: new T.CylinderGeometry(0.25, 0.25, 0.03, 24),
       capBtn: new T.SphereGeometry(0.045, 8, 6),
@@ -1338,6 +1526,19 @@ class Stage {
     const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 4;
     return tex;
   }
+  faceMat(look) {
+    const key = [look.ex, look.eb, look.sk].join('|');
+    this._fm = this._fm || {};
+    if (!this._fm[key]) {
+      const c = document.createElement('canvas'); c.width = 512; c.height = 320;
+      drawFace(c.getContext('2d'), 512, 320, look, LOOK.skin[look.sk]);
+      const t = new this.T.CanvasTexture(c); t.colorSpace = this.T.SRGBColorSpace; t.anisotropy = 4;
+      this._fm[key] = new this.T.MeshStandardMaterial({ map: t, transparent: true, roughness: 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+      this.mat['_face' + key] = this._fm[key];
+    }
+    return this._fm[key];
+  }
+  resetRunners(ids) { for (const id of ids) { const a = this.avatars.get(id); if (a) a.userData.init = false; } }
   capLogoMat(color) {
     this._cl = this._cl || {};
     if (!this._cl[color]) {
@@ -1455,22 +1656,11 @@ class Stage {
     head.position.y = 1.33;
     head.add(mesh(G.head, skin, 0, 0, 0, true));
     const ex = look.ex;
-    for (const side of [-1, 1]) {
-      const eye = mesh(G.eye, M.eye, side * 0.135, -0.03, 0.36);
-      eye.scale.set(ex === 2 ? 1.05 : 0.95, ex === 2 ? 1.45 : ex === 1 ? 1.0 : 1.3, 0.6);
-      head.add(eye);
-      head.add(mesh(G.shine, M.shine, side * 0.135 + 0.02, 0.01, 0.395));
-      const brow = mesh(G.brow, M.dark, side * 0.135, ex === 2 ? 0.115 : ex === 1 ? 0.06 : 0.08, 0.37);
-      brow.rotation.z = ex === 1 ? side * 0.38 : ex === 2 ? side * -0.22 : side * -0.12;
-      if (ex === 1) brow.scale.set(1.15, 1.5, 1);
-      head.add(brow);
-      const ck = mesh(G.cheek, M.cheek, side * 0.22, -0.12, 0.325); ck.rotation.y = side * 0.55; head.add(ck);
-      head.add(mesh(G.ear, skin, side * 0.39, -0.03, 0));
-      if (look.eb) { const ebm = mesh(G.eyeblack, M.dark, side * 0.14, -0.12, 0.348); ebm.rotation.y = side * 0.38; head.add(ebm); }
-    }
-    if (ex === 0) { const m = mesh(G.mouth, M.mouth, 0, -0.15, 0.365); m.rotation.z = Math.PI; head.add(m); }
-    else if (ex === 1) head.add(mesh(G.mouthLine, M.mouth, 0, -0.16, 0.362));
-    else { const m = mesh(G.mouthO, M.mouth, 0, -0.165, 0.35); m.scale.set(1, 1.25, 0.5); head.add(m); }
+    for (const side of [-1, 1]) head.add(mesh(G.ear, skin, side * 0.39, -0.03, 0));
+    // 얼굴: 만화풍으로 그린 그림을 머리 앞쪽 곡면에 붙임 (눈·눈썹·입·볼·아이블랙)
+    const face = new T.Mesh(G.face, this.faceMat(look));
+    face.renderOrder = 2;
+    head.add(face);
     // 선글라스 / 고글
     if (look.g === 1) {
       for (const side of [-1, 1]) {
@@ -1809,7 +1999,7 @@ class Stage {
       const av = this.avatars.get(e.pitcher);
       if (av) { const u = av.userData; if (!u.windT0) u.windT0 = now - 0.75; u.relT0 = now; u.throwT = PITCH_T; }
       // 공은 팔이 앞으로 나오는 순간(릴리스) 손에서 출발. 도착 시각은 그대로
-      this.bbAnim = { kind: 'pitch', t0: now + PITCH_REL, dur: (P.f + 300) / 1000 - PITCH_REL, from: [BB_MOUND[0] + 0.25, 1.55, BB_MOUND[1] + 0.6], to: [P.x * 0.17, 0.85 + P.y * 0.17, 0.35], bend: P.k === 'curve' ? 1 : 0 };
+      this.bbAnim = { kind: 'pitch', t0: now + PITCH_REL, dur: (P.f + 300) / 1000 - PITCH_REL, from: [BB_MOUND[0] - 0.3, 1.55, BB_MOUND[1] + 0.6], to: [P.x * 0.17, 0.85 + P.y * 0.17, 0.35], bend: P.k === 'curve' ? 1 : 0, pitcher: e.pitcher };
     } else if (e.type === 'wind') {
       const av = this.avatars.get(e.pitcher);
       if (av) { av.userData.windT0 = now; av.userData.relT0 = 0; }
@@ -2410,8 +2600,15 @@ class Stage {
       if (this.bbPlay) this.playBall(this.bbPlay, this.time - this.bbPlay.t0, b);
       else if (!A) b.visible = false;
       else if (A.kind === 'hold') { b.visible = true; b.position.set(...A.pos); }
-      else if (this.time < A.t0) b.visible = false;
-      else {
+      else if (this.time < A.t0) { // 릴리스 전: 공은 던지는 손(오른손잡이는 오른손)에
+        const pav = A.pitcher && this.avatars.get(A.pitcher);
+        if (pav) { const pu = pav.userData; pu.arms[pu.lefty ? 1 : 0].userData.hand.getWorldPosition(b.position); b.visible = true; } else b.visible = false;
+      } else {
+        if (!A.fromSet) { // 실제 손 위치에서 출발
+          A.fromSet = true;
+          const pav = A.pitcher && this.avatars.get(A.pitcher);
+          if (pav) { const pu = pav.userData, v = new this.T.Vector3(); pu.arms[pu.lefty ? 1 : 0].userData.hand.getWorldPosition(v); A.from = [v.x, v.y, v.z]; }
+        }
         const u = Math.min(1, (this.time - A.t0) / A.dur);
         b.visible = true;
         if (A.kind === 'pitch') {
@@ -2656,6 +2853,8 @@ function store(k, v) { try { if (v === undefined) return localStorage.getItem(k)
 function lookSVG(lk) {
   lk = cleanLook(lk);
   const U = LOOK.uni[lk.u][0], S = LOOK.skin[lk.sk], H = LOOK.hair[lk.hc], TR = uniTrim(lk.u);
+  let faceImg = '';
+  try { const c = document.createElement('canvas'); c.width = 512; c.height = 320; drawFace(c.getContext('2d'), 512, 320, lk, S); faceImg = `<image href="${c.toDataURL()}" x="30" y="61" width="140" height="78" preserveAspectRatio="none"/>`; } catch (e) { }
   const ex = lk.ex;
   const brows = ex === 1
     ? '<path d="M64 84 L90 93 M136 84 L110 93" stroke="#1e293b" stroke-width="7" stroke-linecap="round"/>'
@@ -2687,11 +2886,7 @@ function lookSVG(lk) {
   <circle cx="100" cy="98" r="63" fill="${H}"/>
   <circle cx="38" cy="104" r="11" fill="${S}"/><circle cx="162" cy="104" r="11" fill="${S}"/>
   <circle cx="100" cy="100" r="60" fill="${S}"/>
-  <circle cx="68" cy="122" r="9" fill="#fb7185" opacity=".45"/><circle cx="132" cy="122" r="9" fill="#fb7185" opacity=".45"/>
-  ${eb}
-  <ellipse cx="78" cy="104" rx="9" ry="${eyeRy}" fill="#2b1608"/><ellipse cx="122" cy="104" rx="9" ry="${eyeRy}" fill="#2b1608"/>
-  <circle cx="81" cy="${100 - eyeRy / 3}" r="3.2" fill="#fff"/><circle cx="125" cy="${100 - eyeRy / 3}" r="3.2" fill="#fff"/>
-  ${brows}${mouth}${glasses}
+  ${faceImg}${glasses}
   <path d="M37 78 A63 60 0 0 1 163 78 L163 80 L37 80 Z" fill="${U}"/>
   <ellipse cx="100" cy="80" rx="68" ry="10" fill="${U}"/><ellipse cx="100" cy="80" rx="68" ry="10" fill="#000" opacity=".18"/>
   <circle cx="100" cy="18" r="6" fill="#f8fafc"/>
@@ -2699,7 +2894,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1212-1235';
+const BUILD = '1212-1303';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -3053,10 +3248,13 @@ async function startHost() {
           <button id="clearBots" class="sm ghost">봇 빼기</button>
         </div>
         <div id="plist" class="plist"><div class="empty">폰 카메라로 QR을 찍으면 여기에 이름이 나타나요</div></div>
-        <p class="hint">이름을 누르면 그 학생을 내보낼 수 있어요</p>
+        <p class="hint" id="plHint">이름을 누르면 그 학생을 내보낼 수 있어요</p>
         <div class="controls">
           <div class="seg" id="gameSeg"><button data-g="relay" class="on">🏃 이어달리기</button><button data-g="sprint">⏱️ 100m 달리기</button><button data-g="dodge">🏐 피구</button><button data-g="baseball">⚾ 야구</button></div>
           <div class="seg" id="teamSeg"><span>팀 수</span><button data-n="2">2</button><button data-n="3">3</button><button data-n="4" class="on">4</button></div>
+          <div class="seg" id="tmSeg"><span>팀 구성</span><button data-t="auto" class="on">🎲 자동(랜덤)</button><button data-t="hand">✋ 선생님이 직접</button></div>
+          <div class="seg" id="spSeg"><span>방식</span><button data-s="all" class="on">🏃 한 번에 다 같이</button><button data-s="heats">🏅 예선 → 결승</button></div>
+          <div id="tmInfo" class="tmInfo hidden"></div>
           <div id="rules" class="rules"></div>
           <button id="startBtn" class="big">▶ 경기 시작!</button>
         </div>
@@ -3109,7 +3307,8 @@ async function startHost() {
 
   const players = new Map(); // id -> {id,name,bot,conn,connected}
   const kicked = new Set();
-  let sim = null, mode = 'relay', teamCount = 4, code = '';
+  let sim = null, mode = 'relay', teamCount = 4, code = '', teamHand = false, sprintMode = 'all';
+  const handTeams = new Map(); // 선생님이 직접 짠 팀: id → 팀 번호
   let bbMsg = '', bbMsgT = 0;
   let botN = 0, numCounter = 0, lastPush = 0, overShown = false, goFlash = 0;
 
@@ -3124,6 +3323,7 @@ async function startHost() {
     if (sim?.type === 'relay') { const t = sim.pTeam.get(id); if (t !== undefined) return TEAM_COLORS[t]; }
     if (sim?.type === 'dodge') { const q = sim.p.get(id); if (q) return TEAM_COLORS[q.team]; }
     if (sim?.type === 'baseball') { const t = sim.pTeam.get(id); if (t !== undefined) return TEAM_COLORS[t]; }
+    if (!sim && teamHand && mode !== 'sprint' && handTeams.has(id)) return TEAM_COLORS[handTeams.get(id)];
     return null;
   };
   // 목록 칩 색: 팀 경기면 팀 색, 아니면 학생이 고른 유니폼 색
@@ -3136,19 +3336,55 @@ async function startHost() {
     const list = $('#plist');
     list.innerHTML = '';
     if (!players.size) list.append(h('div', { class: 'empty', text: '폰 카메라로 QR을 찍으면 여기에 이름이 나타나요' }));
+    const hand = teamHand && mode !== 'sprint';
+    if (hand) fillHandTeams();
     for (const p of players.values()) {
-      const chip = h('button', { class: 'chip' + (p.bot || p.connected ? '' : ' off'), title: '눌러서 내보내기' });
+      const chip = h('button', { class: 'chip' + (p.bot || p.connected ? '' : ' off') + (hand ? ' teamchip' : ''), title: hand ? '눌러서 팀 바꾸기' : '눌러서 내보내기' });
       chip.style.setProperty('--c', colorOf(p.id));
       chip.append(h('i'), document.createTextNode(p.name + (p.bot ? ' 🤖' : '')));
-      chip.addEventListener('click', () => { if (confirm(`'${p.name}' 학생을 내보낼까요?`)) kick(p.id); });
+      if (hand) {
+        chip.addEventListener('click', () => { handTeams.set(p.id, ((handTeams.get(p.id) ?? -1) + 1) % nTeams()); refreshLobby(); });
+        const x = h('span', { class: 'kickX', text: '✕', title: '내보내기' });
+        x.addEventListener('click', ev => { ev.stopPropagation(); if (confirm(`'${p.name}' 학생을 내보낼까요?`)) kick(p.id); });
+        chip.append(x);
+      } else chip.addEventListener('click', () => { if (confirm(`'${p.name}' 학생을 내보낼까요?`)) kick(p.id); });
       list.append(chip);
     }
+    $('#plHint').textContent = hand ? '이름을 누를 때마다 팀이 바뀌어요 · ✕ 를 누르면 내보내기' : '이름을 누르면 그 학생을 내보낼 수 있어요';
+    const info = $('#tmInfo');
+    info.classList.toggle('hidden', !hand);
+    if (hand) {
+      info.innerHTML = '';
+      for (let t = 0; t < nTeams(); t++) {
+        const n = [...players.keys()].filter(id => handTeams.get(id) === t).length;
+        info.append(h('span', { class: 'tmCount', style: `--c:${TEAM_COLORS[t]}`, text: `${TEAM_NAMES[t]} ${n}명` }));
+      }
+      const mix = h('button', { class: 'sm ghost', text: '🎲 다시 섞기' });
+      mix.onclick = () => { handTeams.clear(); fillHandTeams(); refreshLobby(); };
+      info.append(mix);
+    }
     stage.syncAvatars(players, teamColorOf);
+  }
+  const nTeams = () => mode === 'relay' ? teamCount : 2;
+  function fillHandTeams() { // 아직 팀이 없거나 팀 수가 줄어든 학생은 인원이 적은 팀으로
+    const n = nTeams();
+    for (const id of [...handTeams.keys()]) if (!players.has(id)) handTeams.delete(id);
+    const cnt = Array(n).fill(0);
+    for (const t of handTeams.values()) if (t < n) cnt[t]++;
+    for (const id of shuffle([...players.keys()])) {
+      const t = handTeams.get(id);
+      if (t !== undefined && t < n) continue;
+      let m = 0; for (let i = 1; i < n; i++) if (cnt[i] < cnt[m]) m = i;
+      handTeams.set(id, m); cnt[m]++;
+    }
   }
   function setMode(m) {
     mode = m;
     for (const b of $('#gameSeg').querySelectorAll('button')) b.classList.toggle('on', b.dataset.g === m);
     $('#teamSeg').style.display = m === 'relay' ? '' : 'none';
+    $('#tmSeg').style.display = m === 'sprint' ? 'none' : '';
+    $('#spSeg').style.display = m === 'sprint' ? '' : 'none';
+    if (players.size) refreshLobby();
     $('#rules').innerHTML = RULES[m];
   }
   $('#gameSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setMode(b.dataset.g); });
@@ -3156,6 +3392,19 @@ async function startHost() {
     const b = e.target.closest('button'); if (!b) return;
     teamCount = +b.dataset.n;
     for (const x of $('#teamSeg').querySelectorAll('button')) x.classList.toggle('on', x === b);
+    refreshLobby();
+  });
+  $('#tmSeg').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    teamHand = b.dataset.t === 'hand';
+    for (const x of $('#tmSeg').querySelectorAll('button')) x.classList.toggle('on', x === b);
+    refreshLobby();
+  });
+  $('#spSeg').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    sprintMode = b.dataset.s;
+    for (const x of $('#spSeg').querySelectorAll('button')) x.classList.toggle('on', x === b);
+    $('#rules').innerHTML = RULES.sprint + (sprintMode === 'heats' ? '<br>🏅 <b>예선 → 결승</b>: 8명씩 조를 나눠 예선을 뛰고, 조별 상위 3~4명이 결승에 나가요.' : '');
   });
   setMode('relay');
   $('#addBots').onclick = () => { for (let i = 0; i < 5; i++) { botN++; players.set('bot' + botN, { id: 'bot' + botN, name: '봇' + botN, bot: true, num: ++numCounter, look: randomLook() }); } refreshLobby(); };
@@ -3397,7 +3646,9 @@ async function startHost() {
     const ids = [...players.values()].filter(p => p.bot || p.connected).map(p => p.id);
     if (ids.length < 2) { alert('2명 이상 들어와야 시작할 수 있어요.\n(혼자 미리 보려면 "테스트 봇"을 추가해 보세요)'); return; }
     document.querySelector('.bbSwap')?.remove();
-    sim = m === 'relay' ? new RelaySim(ids, teamCount) : m === 'sprint' ? new SprintSim(ids) : m === 'baseball' ? new BaseballSim(ids, 3) : new DodgeSim(ids);
+    const assign = teamHand ? (fillHandTeams(), handTeams) : null;
+    sim = m === 'relay' ? new RelaySim(ids, teamCount, assign) : m === 'sprint' ? new SprintMeet(ids, sprintMode) : m === 'baseball' ? new BaseballSim(ids, 3, assign) : new DodgeSim(ids, assign);
+    if (m === 'sprint' && sprintMode === 'heats' && sim.mode !== 'heats') alert('예선은 6명 이상일 때 할 수 있어요. 이번엔 다 같이 뛰어요!');
     overShown = false;
     if (m === 'relay') stage.buildRelay(sim); else if (m === 'sprint') stage.buildSprint(sim); else if (m === 'baseball') stage.buildBaseball(sim); else stage.buildDodge(sim);
     stage.syncAvatars(players, teamColorOf);
@@ -3465,10 +3716,10 @@ async function startHost() {
       hudEls = { t0: t0.lastChild, t1: t1.lastChild, inn, cnt, bases: [...bases.children], who, pinfo, sels, sw, key: '' };
     } else if (sim.type === 'sprint') {
       hud.className = 'sprintHud';
-      const clock = h('div', { class: 'clock' }, h('small', { text: '⏱️ 100m' }), h('b', { text: '0.00' }));
+      const clock = h('div', { class: 'clock' }, h('small', { text: '⏱️ ' + (sim.label || '100m') }), h('b', { text: '0.00' }));
       const board = h('div', { class: 'board' });
       hud.append(clock, board);
-      hudEls = { clock: clock.lastChild, board, last: '' };
+      hudEls = { clock: clock.lastChild, lab: clock.firstChild, board, last: '' };
     } else {
       hud.className = 'dodgeHud';
       const a = h('div', { class: 'tscore', style: `--c:${TEAM_COLORS[0]}` }, h('small', { text: TEAM_NAMES[0] }), h('b'));
@@ -3505,6 +3756,7 @@ async function startHost() {
       e.sels.forEach((sel, ti) => { if (document.activeElement !== sel && sel.value !== sim.teams[ti].pitcher) sel.value = sim.teams[ti].pitcher; });
     } else if (sim.type === 'sprint') {
       hudEls.clock.textContent = sim.time.toFixed(2);
+      if (hudEls.lab) hudEls.lab.textContent = '⏱️ ' + (sim.label || '100m');
       // 순위표 (상위 10명): 들어온 사람은 기록, 달리는 사람은 거리
       const top = sim.board().slice(0, 10);
       const key = top.map(q => q.id + (q.fin ? 'f' + q.fin : Math.floor(q.pos / 2))).join('|');
@@ -3531,8 +3783,9 @@ async function startHost() {
     if (sim.phase === 'countdown') center.textContent = Math.max(1, Math.ceil(sim.count));
     else if (goFlash > 0) center.textContent = sim.type === 'baseball' ? '플레이 볼!' : '출발!';
     else if (bbMsgT > 0) center.textContent = bbMsg;
+    else if (sim.phase === 'break') center.textContent = '';
     else center.textContent = '';
-    center.classList.toggle('small', sim.type === 'baseball' && (goFlash > 0 || bbMsgT > 0));
+    center.classList.toggle('small', (sim.type === 'baseball' || sim.type === 'sprint') && (goFlash > 0 || bbMsgT > 0));
   }
 
   function handleEvents(evs) {
@@ -3620,6 +3873,13 @@ async function startHost() {
           break;
         }
         case 'over': sfx.whistle(); bgm.duck(2600); setTimeout(showResult, 1200); break;
+        case 'heatDone': {
+          sfx.whistle();
+          const names = e.qual.map(id => players.get(id)?.name || '?').join(', ');
+          bbMsg = `${e.label} 끝! 결승 진출: ${names}`; bbMsgT = e.last ? 5.5 : 4.5;
+          break;
+        }
+        case 'heatStart': bbMsg = e.label === '🏆 결승' ? '🏆 이제 결승전!' : `${e.label} 준비!`; bbMsgT = 2.5; stage.resetRunners?.([...sim.r.keys()]); hudEls.last = ''; sfx.fanfare(); break;
       }
     }
   }
@@ -3654,7 +3914,7 @@ async function startHost() {
         }
       }
     } else if (sim.type === 'sprint') {
-      card.append(h('h2', { text: '⏱️ 100m 달리기 기록' }));
+      card.append(h('h2', { text: sim.mode === 'heats' ? '🏆 100m 결승 기록' : '⏱️ 100m 달리기 기록' }));
       const b = sim.board();
       const list = h('div', { class: 'rlist' });
       b.forEach((q, i) => {
@@ -3665,6 +3925,11 @@ async function startHost() {
           h('small', { text: q.fin ? q.fin.toFixed(2) + '초' : `완주 못함 (${Math.floor(q.pos)}m)` })));
       });
       card.append(list);
+      if (sim.mode === 'heats') {
+        const hs = h('div', { class: 'heatSum' });
+        sim.results.forEach((res, i) => hs.append(h('div', { text: `예선 ${i + 1}조: ` + res.filter(x => x.fin).map(x => `${x.rank}. ${players.get(x.id)?.name || '?'} ${x.fin.toFixed(2)}초`).join('  ·  ') })));
+        card.append(hs);
+      }
     } else {
       const w = sim.winner;
       card.append(h('h2', { text: w < 0 ? '🤝 무승부!' : `🏆 ${TEAM_NAMES[w]} 승리!` }));
@@ -4097,19 +4362,20 @@ function startController(code) {
   function updSprint(s) {
     const prevSub = last.g === 'sprint' ? last.sub : null;
     if (s.spectator) {
-      R.title.textContent = '이번 판은 응원만!'; R.sub.textContent = '다음 판부터 함께 달려요';
+      R.title.textContent = s.title || '이번 판은 응원만!'; R.sub.textContent = s.note ?? '다음 판부터 함께 달려요';
+      sprintRunning = false; cancelAnimationFrame(sprintRaf); R.clock.textContent = '0.00';
       R.feet.classList.add('hidden'); R.shake.classList.add('hidden'); R.bar.classList.add('hidden');
       return;
     }
     R.bar.firstChild.style.width = Math.min(100, s.dist || 0) + '%';
     R.bar.lastChild.textContent = (s.fin ? 100 : s.dist || 0) + 'm';
     if (s.sub === 'countdown') {
-      R.title.textContent = '준비… 🚦'; R.sub.textContent = '양손 엄지를 버튼 위에 올려 두세요'; R.clock.textContent = '0.00';
+      R.title.textContent = (s.label && s.label !== '100m 달리기' ? s.label + ' · ' : '') + '준비… 🚦'; R.sub.textContent = '양손 엄지를 버튼 위에 올려 두세요'; R.clock.textContent = '0.00';
     } else if (s.fin) {
       sprintRunning = false; cancelAnimationFrame(sprintRaf);
       R.clock.textContent = s.fin.toFixed(2);
       R.title.textContent = `🏁 ${s.fin.toFixed(2)}초 · ${s.rank}등!`;
-      R.sub.textContent = s.sub === 'done' ? `전체 ${s.n}명 중 ${s.rank}등` : '완주! 친구들을 기다려요';
+      R.sub.textContent = s.sub === 'done' ? `${s.label && s.label !== '100m 달리기' ? s.label + ' ' : '전체 '}${s.n}명 중 ${s.rank}등` : '완주! 친구들을 기다려요';
     } else if (s.sub === 'race') {
       if (prevSub !== 'race') { sprintT0 = performance.now(); sprintRunning = true; buzz([300, 80, 300]); flash(); tickSprint(); }
       R.title.textContent = '달려!!! 🏃‍♂️💨';
