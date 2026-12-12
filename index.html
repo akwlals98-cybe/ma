@@ -798,6 +798,10 @@ class BaseballSim {
     this.teams[team].pitcher = id;
     this.events.push({ type: 'pitcherChange', team, id });
   }
+  windIn(id) {
+    if (this.phase !== 'aim' || id !== this.fieldTeam.pitcher || this.wound) return;
+    this.wound = true; this.events.push({ type: 'wind', pitcher: id });
+  }
   pitchIn(id, k, tx, ty, power) {
     if (this.phase !== 'aim' || id !== this.fieldTeam.pitcher) return;
     this.throwPitch(k, tx, ty, power);
@@ -819,7 +823,7 @@ class BaseballSim {
       f: Math.round(spec.f * (perfect ? 0.92 : 1)),
       kmh: spec.kmh[0] + Math.floor(Math.random() * (spec.kmh[1] - spec.kmh[0] + 1)) + (perfect ? 3 : 0)
     };
-    this.phase = 'flight'; this.timer = 0; this.swing = null;
+    this.phase = 'flight'; this.timer = 0; this.swing = null; this.wound = false;
     this.events.push({ type: 'pitch', pitch: this.pitch, pitcher: this.fieldTeam.pitcher, batter: this.batter });
   }
   swingIn(id, pid, e, take) {
@@ -841,6 +845,7 @@ class BaseballSim {
     if (this.phase === 'aim') {
       const pit = this.fieldTeam.pitcher;
       // 투수가 없거나 12초 안에 안 던지면 자동 투구
+      if (!this.wound && (this.timer > 11.25 || (!isOn(pit) && this.timer > 1.25))) { this.wound = true; this.events.push({ type: 'wind', pitcher: pit }); }
       if (this.timer > 12 || (!isOn(pit) && this.timer > 2)) {
         const ks = Object.keys(BB.pitches);
         this.throwPitch(ks[Math.floor(Math.random() * ks.length)], Math.floor(Math.random() * 3) - 1, Math.floor(Math.random() * 3) - 1, 0.7);
@@ -1023,7 +1028,8 @@ function botThink(sim, bots, dt) {
       if (sim.phase === 'aim' && sim.fieldTeam.pitcher === p.id) {
         if (p.bt <= 0 && p.bpid !== sim.pid + 1) {
           if (!p.waitAim) { p.waitAim = true; p.bt = 1 + Math.random() * 2; continue; }
-          p.waitAim = false; p.bpid = sim.pid + 1;
+          if (!p.wound) { p.wound = true; sim.windIn(p.id); p.bt = 0.75; continue; }
+          p.waitAim = false; p.wound = false; p.bpid = sim.pid + 1;
           const ks = Object.keys(BB.pitches);
           const inZone = Math.random() < 0.75, rr = () => inZone ? Math.floor(Math.random() * 3) - 1 : Math.floor(Math.random() * 5) - 2;
           sim.pitchIn(p.id, ks[Math.floor(Math.random() * 3)], rr(), rr(), 0.45 + Math.random() * 0.5);
@@ -1075,6 +1081,33 @@ function botThink(sim, bots, dt) {
 }
 
 /* ===== 3D 화면 (교실 TV/프로젝터) ===== */
+// 타격 동작 (아바타 기준 좌표: +z = 홈플레이트 쪽, -x = 투수 쪽). 시간 0~1 = 0.8초
+const SWING_T = 0.8;
+const BAT_KEYS = [
+  { t: 0, hand: [0.2, 1.0, 0.22], barrel: [0.3, 0.9, -0.3], body: 0.3, lean: 0.08, fl: 0 },     // 준비 자세: 배트를 뒤 어깨 위로
+  { t: 0.05, hand: [0.3, 1.02, 0.1], barrel: [0.45, 0.8, -0.42], body: 0.55, lean: 0.04, fl: -0.4 }, // 로드: 몸 꼬고 앞다리 살짝 들기
+  { t: 0.1, hand: [0.12, 0.88, 0.35], barrel: [0.85, 0.3, 0.05], body: 0.15, lean: 0.12, fl: 0 },   // 발 내딛고 배트가 눕기 시작
+  { t: 0.14, hand: [-0.05, 0.82, 0.45], barrel: [0.05, 0.02, 1.0], body: -0.5, lean: 0.16, fl: 0 },  // 임팩트: 배트가 홈플레이트 위 수평
+  { t: 0.22, hand: [-0.3, 0.86, 0.35], barrel: [-0.85, 0.15, 0.45], body: -1.0, lean: 0.12, fl: 0 }, // 팔로스루
+  { t: 0.36, hand: [-0.25, 1.02, 0.12], barrel: [-0.35, 0.55, -0.75], body: -1.35, lean: 0.04, fl: 0 }, // 피니시: 배트가 어깨 뒤로 감김
+  { t: 0.78, hand: [-0.25, 1.02, 0.12], barrel: [-0.35, 0.55, -0.75], body: -1.35, lean: 0.04, fl: 0 },
+  { t: 1, hand: [0.2, 1.0, 0.22], barrel: [0.3, 0.9, -0.3], body: 0.3, lean: 0.08, fl: 0 }
+];
+// 투구 동작 (몸 기준 좌표). 와인드업 0.75초 → 릴리스·팔로스루 0.7초
+const PITCH_T = 0.7, PITCH_REL = 0.21;
+const PITCH_WIND_KEYS = [
+  { t: 0, hr: [0.06, 0.82, 0.3], hl: [-0.06, 0.82, 0.3], body: 0, lean: 0.05, flx: 0, flz: 0 },          // 세트: 글러브 모으기
+  { t: 0.35, hr: [0.05, 1.08, 0.28], hl: [-0.05, 1.08, 0.28], body: 0.45, lean: 0, flx: -0.3, flz: 0 },    // 두 손 들어올리기
+  { t: 1, hr: [0.05, 0.95, 0.22], hl: [-0.05, 0.95, 0.22], body: 1.35, lean: -0.08, flx: -1.05, flz: 0.1, y: 0.06 } // 레그킥: 무릎 들어올리기
+];
+const PITCH_REL_KEYS = [
+  { t: 0, hr: [0.05, 0.95, 0.22], hl: [-0.05, 0.95, 0.22], body: 1.35, lean: -0.08, flx: -1.05, flz: 0.1, blx: 0, blz: 0, y: 0.06 },
+  { t: 0.18, hr: [0.62, 1.15, -0.25], hl: [-0.62, 0.98, 0.15], body: 1.15, lean: 0, flx: -0.3, flz: -0.75, blx: 0, blz: 0.25, y: -0.06 }, // 스트라이드 + 팔 뒤로 (코킹)
+  { t: 0.3, hr: [0.25, 1.5, 0.35], hl: [-0.35, 0.78, 0.15], body: 0.05, lean: 0.24, flx: -0.6, flz: -0.1, blx: 0.4, blz: 0, y: -0.1 },  // 릴리스: 머리 위로 팔이 넘어옴
+  { t: 0.5, hr: [-0.32, 0.55, 0.35], hl: [-0.35, 0.72, -0.1], body: -0.55, lean: 0.3, flx: -0.5, flz: 0, blx: 0.7, blz: 0, y: -0.08 },  // 팔로스루: 팔이 반대쪽 무릎으로, 뒷다리 들림
+  { t: 0.78, hr: [0.15, 0.75, 0.3], hl: [-0.15, 0.75, 0.3], body: -0.1, lean: 0.15, flx: -0.2, flz: 0, blx: 0.2, blz: 0, y: 0 },
+  { t: 1, hr: [0.06, 0.82, 0.3], hl: [-0.06, 0.82, 0.3], body: 0, lean: 0.05, flx: 0, flz: 0, blx: 0, blz: 0, y: 0 }
+];
 const LOBBY_COLORS = ['#f97316', '#a855f7', '#06b6d4', '#ec4899', '#84cc16', '#f43f5e', '#14b8a6', '#8b5cf6'];
 
 class Stage {
@@ -1406,8 +1439,8 @@ class Stage {
     bat.add(mesh(G.batTaper, M.bat, 0, 0.48, 0, true));
     bat.add(mesh(G.batBarrel, M.batBarrel, 0, 0.92, 0, true));
     bat.add(mesh(G.batCap, M.batTop, 0, 1.25, 0));
-    bat.position.set(0, -0.36, 0); bat.rotation.x = 0.51; bat.visible = false;
-    arms[1].add(bat);
+    bat.position.set(0.2, 0.95, 0.2); bat.visible = false;
+    inner.add(bat);
     // 머리 + 얼굴
     const head = new T.Group();
     head.position.y = 1.33;
@@ -1763,15 +1796,21 @@ class Stage {
     const now = this.time;
     if (e.type === 'pitch') {
       const P = e.pitch;
-      const av = this.avatars.get(e.pitcher); if (av) av.userData.throwT = 0.35;
-      this.bbAnim = { kind: 'pitch', t0: now, dur: (P.f + 300) / 1000, from: [BB_MOUND[0] + 0.3, 1.8, BB_MOUND[1] + 0.4], to: [P.x * 0.17, 0.85 + P.y * 0.17, 0.35], bend: P.k === 'curve' ? 1 : 0 };
+      const av = this.avatars.get(e.pitcher);
+      if (av) { const u = av.userData; if (!u.windT0) u.windT0 = now - 0.75; u.relT0 = now; u.throwT = PITCH_T; }
+      // 공은 팔이 앞으로 나오는 순간(릴리스) 손에서 출발. 도착 시각은 그대로
+      this.bbAnim = { kind: 'pitch', t0: now + PITCH_REL, dur: (P.f + 300) / 1000 - PITCH_REL, from: [BB_MOUND[0] + 0.25, 1.55, BB_MOUND[1] + 0.6], to: [P.x * 0.17, 0.85 + P.y * 0.17, 0.35], bend: P.k === 'curve' ? 1 : 0 };
+    } else if (e.type === 'wind') {
+      const av = this.avatars.get(e.pitcher);
+      if (av) { av.userData.windT0 = now; av.userData.relT0 = 0; }
     } else if (e.type === 'swingAnim') {
       if (e.contact) {
         this.hype = Math.max(this.hype, 1.2);
         const av = this.avatars.get(e.batter), bx = av ? av.position.x - 0.55 : 0.35;
         this.hitFx(bx, 1.05, 0.25, e.q || 1);
       }
-      if (!e.take) { const av = this.avatars.get(e.batter); if (av) av.userData.swingT = 0.45; }
+      if (!e.take) { const av = this.avatars.get(e.batter); if (av) av.userData.swingT = SWING_T; }
+      if (e.contact) { this.bbHoldId = e.batter; this.bbHoldUntil = now + 0.55; } // 스윙을 끝까지 보여 준 뒤 뛰기
     } else if (e.type === 'bbResult') {
       if (e.land || (e.moves && e.moves.length)) this.bbFieldAt = now + (e.land ? 0.65 : 0.2); // 타격 이펙트를 타자 시점에서 잠깐 보여 준 뒤 전환
       if (e.land) {
@@ -1789,7 +1828,7 @@ class Stage {
         for (let b = m.from + 1; b <= m.to; b++) pts.push(bbBasePos(b));
         this.bbPath.set(m.id, pts);
       }
-      if (e.kind === 'hr') this.ceremony('hr', e.batter);
+      if (e.kind === 'hr') setTimeout(() => this.ceremony('hr', e.batter), 450);
       else if (e.kind === 'K' && e.pitcher) this.ceremony('k', e.pitcher);
     } else if (e.type === 'run') {
       this.hype = 3.5;
@@ -1854,6 +1893,62 @@ class Stage {
     this.scene.add(ring); this.fx.push({ obj: ring, t: 0, life: 0.35, ring: true });
     this.shake = gold ? 0.35 : 0.22;
     if (!this.puppet) this.spawnText(gold ? '따악!!' : '딱!', x + 0.6, y + 0.9, z, { color: gold ? '#facc15' : '#ffffff', scale: gold ? 1.3 : 1.0, life: 0.9, vy: 2.2 });
+  }
+
+  /* ---- 동작: 팔은 손 위치를 향하게(간단 IK), 키프레임 사이를 부드럽게 ---- */
+  keyAt(keys, t) {
+    if (t <= keys[0].t) return keys[0];
+    for (let i = 1; i < keys.length; i++) {
+      const b = keys[i];
+      if (t <= b.t) {
+        const a = keys[i - 1], k0 = (t - a.t) / (b.t - a.t), k = k0 * k0 * (3 - 2 * k0), o = {};
+        for (const key in b) { if (key === 't') continue; const av = a[key] ?? b[key], bv = b[key]; o[key] = Array.isArray(bv) ? bv.map((v, j) => av[j] + (v - av[j]) * k) : av + (bv - av) * k; }
+        return o;
+      }
+    }
+    return keys[keys.length - 1];
+  }
+  aimArm(arm, sx, tx, ty, tz) {
+    const T = this.T;
+    this._d = this._d || new T.Vector3(); this._down = this._down || new T.Vector3(0, -1, 0);
+    this._d.set(tx - sx, ty - 0.9, tz).normalize();
+    arm.quaternion.setFromUnitVectors(this._down, this._d);
+    return [sx + this._d.x * 0.37, 0.9 + this._d.y * 0.37, this._d.z * 0.37]; // 실제 손 위치
+  }
+  poseBatter(u, dt, lL, lR, aL, aR) {
+    let s = -1;
+    if (u.swingT > 0) { u.swingT -= dt; s = 1 - Math.max(0, u.swingT) / SWING_T; }
+    const P = s < 0 ? BAT_KEYS[0] : this.keyAt(BAT_KEYS, s);
+    const by = P.body, c = Math.cos(-by), sn = Math.sin(-by);
+    const rot = v => [v[0] * c + v[2] * sn, v[1], -v[0] * sn + v[2] * c]; // 몸 기준 좌표로
+    const h = rot(P.hand), bd = rot(P.barrel), bl = Math.hypot(...bd);
+    const b = bd.map(v => v / bl);
+    u.inner.rotation.y = by; u.inner.rotation.x = P.lean;
+    lL.rotation.x = P.fl; lR.rotation.x = -0.08; lL.rotation.z = -0.24; lR.rotation.z = 0.24;
+    lL.rotation.y = -by; lR.rotation.y = -by;
+    const hf = this.aimArm(aL, -0.3, h[0], h[1], h[2]);       // 앞손(아래)
+    this.aimArm(aR, 0.3, hf[0] + b[0] * 0.12, hf[1] + b[1] * 0.12, hf[2] + b[2] * 0.12); // 뒷손(위)
+    const bat = u.bat;
+    bat.position.set(hf[0] - b[0] * 0.05, hf[1] - b[1] * 0.05, hf[2] - b[2] * 0.05);
+    this._bu = this._bu || new this.T.Vector3(0, 1, 0); this._bd = this._bd || new this.T.Vector3();
+    bat.quaternion.setFromUnitVectors(this._bu, this._bd.set(b[0], b[1], b[2]));
+    u.inner.position.y = s >= 0 && s < 0.2 ? -0.03 : -0.05; // 무릎 살짝 굽힘
+  }
+  posePitcher(u, dt, lL, lR, aL, aR) {
+    let P;
+    const rel = u.relT0 ? this.time - u.relT0 : 99;
+    if (rel < PITCH_T) P = this.keyAt(PITCH_REL_KEYS, rel / PITCH_T);
+    else {
+      if (u.relT0 && rel >= PITCH_T) { u.relT0 = 0; u.windT0 = 0; }
+      P = u.windT0 ? this.keyAt(PITCH_WIND_KEYS, Math.min(1, (this.time - u.windT0) / 0.75)) : PITCH_WIND_KEYS[0];
+    }
+    if (u.throwT > 0) u.throwT -= dt;
+    u.inner.rotation.y = P.body; u.inner.rotation.x = P.lean;
+    lL.rotation.x = P.flx; lL.rotation.z = P.flz || 0; lR.rotation.x = P.blx || 0; lR.rotation.z = P.blz || 0;
+    lL.rotation.y = 0; lR.rotation.y = 0;
+    this.aimArm(aR, 0.3, ...P.hr);
+    this.aimArm(aL, -0.3, ...P.hl);
+    u.inner.position.y = P.y || 0;
   }
 
   // 세리머니: 홈런(타자) / 삼진(투수). 폰에도 전달
@@ -1921,7 +2016,7 @@ class Stage {
       const u = av.userData, t = u.lastTg;
       if (!t) continue;
       a.push([idxOf(id), R(av.position.x), R(av.position.z), Math.round(u.face * 100), R(t.run || 0),
-        (t.hop ? 1 : 0) | (t.bat ? 2 : 0) | (t.catching ? 4 : 0) | (t.out ? 8 : 0) | (u.label.visible ? 16 : 0) | (u.swingT > 0 ? 32 : 0) | (u.throwT > 0 ? 64 : 0) | (t.hide ? 128 : 0)]);
+        (t.hop ? 1 : 0) | (t.bat ? 2 : 0) | (t.catching ? 4 : 0) | (t.out ? 8 : 0) | (u.label.visible ? 16 : 0) | (u.swingT > 0 ? 32 : 0) | (u.throwT > 0 ? 64 : 0) | (t.hide ? 128 : 0) | (u.windT0 && !(u.relT0 && this.time - u.relT0 < PITCH_T) ? 256 : 0)]);
     }
     let b = [];
     if (this.mode === 'dodge') b = this.ballMeshes.map(m => [R(m.position.x), R(m.position.y), R(m.position.z)]);
@@ -1958,7 +2053,7 @@ class Stage {
       const id = 'p' + a[0];
       if (!this.avatars.has(id)) continue;
       const fl = a[5];
-      targets.set(id, { x: a[1] / 10, z: a[2] / 10, y: 0, face: a[3] / 100, run: a[4] / 10, hop: !!(fl & 1), bat: !!(fl & 2), catching: !!(fl & 4), out: !!(fl & 8), label: !!(fl & 16), sw: !!(fl & 32), th: !!(fl & 64), hide: !!(fl & 128), k: 9 });
+      targets.set(id, { x: a[1] / 10, z: a[2] / 10, y: 0, face: a[3] / 100, run: a[4] / 10, hop: !!(fl & 1), bat: !!(fl & 2), catching: !!(fl & 4), out: !!(fl & 8), label: !!(fl & 16), sw: !!(fl & 32), th: !!(fl & 64), hide: !!(fl & 128), wd: !!(fl & 256), k: 9 });
     }
     const b = S.b || [];
     const place = (m, v) => { if (!m) return; m.visible = !!v; if (v) m.position.lerp(new this.T.Vector3(v[0] / 10, v[1] / 10, v[2] / 10), 0.5); };
@@ -2049,7 +2144,7 @@ class Stage {
       if (sim.phase === 'aim' || sim.phase === 'countdown') { this.bbView = 'bat'; this.bbFieldAt = 0; }
       if (sim.phase === 'done') this.bbView = 'field';
       const batView = this.bbView !== 'field';
-      if (batView) this.setCam(0.7, 2.6, 5.2, -0.35, 1.05, -9);
+      if (batView) this.setCam(-0.35, 2.75, 5.6, -0.55, 1.0, -9);
       else {
         const bp = this.bbBall && this.bbBall.visible ? this.bbBall.position : null;
         const lx = bp ? clamp(bp.x, -20, 20) * 0.45 : 0, lz = bp ? clamp(bp.z, -32, 0) * 0.55 - 7 : -11;
@@ -2087,6 +2182,7 @@ class Stage {
       }
       for (const [id, w] of want) {
         let cur = this.bbP.get(id);
+        if (id === this.bbHoldId && this.time < this.bbHoldUntil && cur) { targets.set(id, { x: cur.x, z: cur.z, y: 0, face: -Math.PI / 2, run: 0, label: false, bat: true }); continue; }
         const av = this.avatars.get(id);
         if (!cur || this.bbSnap) { cur = { x: w.x, z: w.z }; this.bbP.set(id, cur); }
         // 주루 경로가 있으면 루를 차례로 밟으며 이동
@@ -2105,6 +2201,7 @@ class Stage {
       const b = this.bbBall, A = this.bbAnim;
       if (!A) b.visible = false;
       else if (A.kind === 'hold') { b.visible = true; b.position.set(...A.pos); }
+      else if (this.time < A.t0) b.visible = false;
       else {
         const u = Math.min(1, (this.time - A.t0) / A.dur);
         b.visible = true;
@@ -2151,9 +2248,13 @@ class Stage {
       const u = av.userData;
       if (!u.init) { av.position.set(tg.x, tg.y, tg.z); u.init = true; }
       u.lastTg = tg;
-      if (tg.sw && !u.prevSw) u.swingT = 0.45;
-      if (tg.th && !u.prevTh) u.throwT = 0.35;
-      u.prevSw = tg.sw; u.prevTh = tg.th;
+      if (this.puppet) {
+        if (tg.sw && !u.prevSw) u.swingT = SWING_T;
+        if (tg.th && !u.prevTh) { u.throwT = this.mode === 'baseball' ? PITCH_T : 0.35; u.relT0 = this.time; }
+        if (tg.wd && !u.prevWd) u.windT0 = this.time;
+        if (!tg.wd && u.prevWd && !(u.relT0 && this.time - u.relT0 < PITCH_T)) u.windT0 = 0;
+        u.prevSw = tg.sw; u.prevTh = tg.th; u.prevWd = tg.wd;
+      }
       const k = Math.min(1, dt * (tg.k || (tg.run !== undefined ? 18 : 6)));
       av.position.x += (tg.x - av.position.x) * k;
       av.position.z += (tg.z - av.position.z) * k;
@@ -2199,14 +2300,15 @@ class Stage {
       av.visible = !tg.hide;
       u.label.visible = (this.mode !== 'relay' && this.mode !== 'sprint' && this.mode !== 'baseball') || !!tg.label;
       // 야구: 타격 자세 / 스윙 / 투구 동작
+      lL.rotation.z = 0; lR.rotation.z = 0;
+      const onMound = this.mode === 'baseball' && run < 0.5 && !tg.bat && Math.abs(av.position.x - BB_MOUND[0]) < 1.4 && Math.abs(av.position.z - BB_MOUND[1]) < 1.4;
       u.bat.visible = !!tg.bat;
-      if (tg.bat) {
-        aL.rotation.set(-1.3, 0, 0.5); aR.rotation.set(-1.3, 0, -0.5);
-        let ang = 0;
-        if (u.swingT > 0) { u.swingT -= dt; const t = 0.45 - u.swingT; ang = t < 0.18 ? -2.5 * (t / 0.18) : -2.5 * Math.max(0, 1 - (t - 0.18) / 0.27); }
-        u.inner.rotation.y = ang;
-      } else u.inner.rotation.y = 0;
-      if (u.throwT > 0) { u.throwT -= dt; aR.rotation.x = -2.8 + 3.4 * (1 - Math.max(0, u.throwT) / 0.35); }
+      if (tg.bat) this.poseBatter(u, dt, lL, lR, aL, aR);
+      else if (onMound) this.posePitcher(u, dt, lL, lR, aL, aR);
+      else {
+        u.inner.rotation.y = 0; aL.rotation.y = 0; aR.rotation.y = 0; lL.rotation.y = 0; lR.rotation.y = 0;
+        if (u.throwT > 0) { u.throwT -= dt; aR.rotation.x = -2.8 + 3.4 * (1 - Math.max(0, u.throwT) / 0.35); }
+      }
       if (u.celebT > 0) {
         u.celebT -= dt; const tt = this.time;
         if (u.celebK === 'hr') { // 두 팔 번쩍 흔들며 베이스 돌기
@@ -2385,7 +2487,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1212-1038';
+const BUILD = '1212-1110';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -2440,6 +2542,39 @@ const sfx = {
     this.tone(big ? 1450 : 1150, 0.09, 'triangle', 0.22);
     this.tone(big ? 95 : 120, 0.14, 'sine', 0.35);
     if (big) this.tone(1900, 0.18, 'sine', 0.08, 0.02);
+  },
+  // 관중 함성: 여러 사람 목소리처럼 대역 필터를 거친 잡음 + 박수
+  crowd(level = 0.4, dur = 2.5, claps = false) {
+    const c = this.ctx; if (!c) return;
+    const t0 = c.currentTime;
+    if (!this.cbuf) { const b = c.createBuffer(2, c.sampleRate * 3, c.sampleRate); for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); let last = 0; for (let i = 0; i < d.length; i++) { last = last * 0.6 + (Math.random() * 2 - 1) * 0.4; d[i] = last; } } this.cbuf = b; }
+    const src = c.createBufferSource(); src.buffer = this.cbuf; src.loop = true;
+    const out = c.createGain();
+    out.gain.setValueAtTime(0.0001, t0);
+    out.gain.exponentialRampToValueAtTime(level, t0 + 0.35);
+    out.gain.setValueAtTime(level, t0 + dur * 0.45);
+    out.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 220;
+    src.connect(hp);
+    for (const [f, q, g] of [[520, 1.4, 1], [950, 1.8, 0.8], [1500, 2.2, 0.45], [2600, 2.5, 0.2]]) {
+      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q;
+      const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = 0.6 + Math.random() * 1.5; lg.gain.value = f * 0.12;
+      lfo.connect(lg).connect(bp.frequency); lfo.start(t0); lfo.stop(t0 + dur + 0.1);
+      const gg = c.createGain(); gg.gain.value = g * 1.6;
+      hp.connect(bp).connect(gg).connect(out);
+    }
+    out.connect(c.destination);
+    src.start(t0, Math.random() * 2); src.stop(t0 + dur + 0.1);
+    if (claps) {
+      const n = Math.floor(dur * 14);
+      for (let i = 0; i < n; i++) {
+        const at = t0 + 0.6 + Math.random() * (dur - 0.9), s2 = this.noise();
+        s2.playbackRate.value = 1.6 + Math.random() * 0.8;
+        const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1200 + Math.random() * 1400; bp.Q.value = 1.5;
+        const g = c.createGain(); g.gain.setValueAtTime(level * (0.25 + Math.random() * 0.35), at); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.06);
+        s2.connect(bp).connect(g).connect(c.destination); s2.start(at); s2.stop(at + 0.08);
+      }
+    }
   },
   // 불꽃놀이 "펑"
   boom() {
@@ -2892,6 +3027,7 @@ async function startHost() {
       case 'throw': if (sim?.type === 'dodge') sim.throwBall(sim.p.get(p.id), d.p); break;
       case 'catch': if (sim?.type === 'dodge') sim.catchTry(p.id); break;
       case 'pitch': if (sim?.type === 'baseball') sim.pitchIn(p.id, d.k, d.x, d.y, d.p); break;
+      case 'wind': if (sim?.type === 'baseball') sim.windIn(p.id); break;
       case 'swing': if (sim?.type === 'baseball') sim.swingIn(p.id, d.pid, d.e, false); break;
       case 'take': if (sim?.type === 'baseball') sim.swingIn(p.id, d.pid, 0, true); break;
       case 'look': {
@@ -3149,6 +3285,7 @@ async function startHost() {
           else sfx.tone(320, 0.06, 'sine', 0.06);
           break;
         case 'pitch': stage.bbEvent?.(e, sim); sfx.tone(260, 0.12, 'sine', 0.08); break;
+        case 'wind': stage.bbEvent?.(e, sim); break;
         case 'swingAnim':
           if (!e.take) { if (e.contact) { sfx.crack(e.q); bgm.duck(500); } else sfx.whoosh(); }
           stage.bbEvent?.(e, sim); break;
@@ -3158,8 +3295,9 @@ async function startHost() {
           if (big || e.kind === 'foul') { bbMsg = e.text; bbMsgT = e.kind === 'hr' ? 3 : 1.8; }
           else { bbMsg = e.text; bbMsgT = 1.1; }
           if (e.land) { sfx.tone(1400, 0.05, 'square', 0.15); sfx.tone(700, 0.08, 'triangle', 0.12, 0.03); } // 딱!
-          if (e.kind === 'hr') { sfx.fanfare(); bgm.duck(3500); }
-          else if (e.kind === 'K') { sfx.tone(180, 0.3, 'sawtooth', 0.07); sfx.fanfare(); bgm.duck(2000); }
+          if (e.kind === 'hr') { sfx.fanfare(); sfx.crowd(0.7, 5.5, true); bgm.duck(5000); }
+          else if (e.kind === 'single' || e.kind === 'double') { sfx.crowd(e.kind === 'double' ? 0.5 : 0.4, e.kind === 'double' ? 3 : 2.4, e.kind === 'double'); bgm.duck(2200); }
+          else if (e.kind === 'K') { sfx.tone(180, 0.3, 'sawtooth', 0.07); sfx.fanfare(); sfx.crowd(0.5, 3, true); bgm.duck(3000); }
           break;
         }
         case 'run': {
@@ -3382,7 +3520,7 @@ function startController(code) {
             case 'catch': ctr.ca++; quiet(F.update(me, { ca: ctr.ca })); break;
             case 'ping': quiet(F.update(me, { pg: Date.now() })); break;
             case 'look': quiet(F.update(me, { lk: o.lk })); break;
-            case 'pitch': case 'swing': case 'take': evq++; quiet(F.update(me, { ev: { q: sess + evq, d: o } })); break;
+            case 'pitch': case 'swing': case 'take': case 'wind': evq++; quiet(F.update(me, { ev: { q: sess + evq, d: o } })); break;
           }
         }
       };
@@ -3527,7 +3665,7 @@ function startController(code) {
       this.raf = requestAnimationFrame(step);
     },
     onView(v) {
-      for (const f of v.fx || []) if (String(f[0]).charCodeAt(0) === 1) { sfx.crack(+String(f[0]).slice(1)); buzz(60); }
+      for (const f of v.fx || []) if (String(f[0]).charCodeAt(0) === 1 && (last.role === 'bat' || last.role === 'runner')) { sfx.crack(+String(f[0]).slice(1)); buzz(60); }
       this.snap = v; this.lastAt = performance.now();
       if (!this.stage) return;
       this.stage.setPuppetMode(v.m, v.n);
@@ -3784,6 +3922,8 @@ function startController(code) {
       B.thrown = true; // 선생님 화면이 받을 때까지 다시 던지지 않게
       B.pitchBox.classList.add('hidden');
     }, '던지기!');
+    const sendWind = () => { if (!B.windSent && !B.thrown) { B.windSent = true; send({ t: 'wind' }); } };
+    B.throwBtn.addEventListener('touchstart', sendWind, { passive: true }); B.throwBtn.addEventListener('pointerdown', sendWind);
     B.pitchBox = h('div', { class: 'bbPitchBox hidden' }, h('small', { text: '코스 (가운데 3×3 = 스트라이크)' }), B.grid, h('small', { text: '구종' }), B.kinds, B.throwBtn);
     B.cheer = onTap(h('button', { class: 'cheerBtn', text: '📣 응원하기!' }), () => { send({ t: 'cheer' }); buzz(20); popAnim(B.cheer); });
     view.append(B.top, B.title, B.sub, B.batBox, B.pitchBox, B.cheer);
@@ -3936,7 +4076,7 @@ function startController(code) {
     }
     document.body.append(o);
     buzz(hr ? [120, 60, 120, 60, 300] : [200, 80, 200]);
-    sfx.init(); sfx.fanfare();
+    sfx.init(); sfx.fanfare(); sfx.crowd(hr ? 0.6 : 0.45, hr ? 4.5 : 2.8, true);
     setTimeout(() => o.remove(), 3600);
   }
   function updBaseball(s) {
@@ -3961,7 +4101,7 @@ function startController(code) {
     B.title.textContent = title;
     if (!(s.role === 'bat' && B.t0)) B.sub.textContent = sub;
     show(B.batBox, s.role === 'bat' && s.sub !== 'done');
-    if (s.sub !== 'aim') B.thrown = false;
+    if (s.sub !== 'aim') { B.thrown = false; B.windSent = false; }
     show(B.pitchBox, s.role === 'pitch' && s.sub === 'aim' && !B.thrown);
     show(B.cheer, !s.spectator && s.role !== 'bat' && !(s.role === 'pitch' && s.sub === 'aim') && s.sub !== 'done');
     if (s.role === 'bat' && s.pitch && s.pitch.id !== B.pitchId) startPitchAnim(s.pitch);
