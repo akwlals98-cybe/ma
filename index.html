@@ -318,6 +318,23 @@ button{font:inherit;cursor:pointer;border:0;color:inherit}
 .tugBtn.small{font-size:24px}
 .tugBtn:disabled{opacity:.45}
 .tugBtn.alt{filter:brightness(1.15)}
+
+.hdBox{margin:4px 6px;padding:8px 10px;border-radius:14px;background:rgba(255,255,255,.08)}
+.hdBox.hidden,.jumpBtn.hidden{display:none}
+.hdInfo{font-weight:800;font-size:15px;text-align:center;margin-bottom:6px}
+.hdTrack{position:relative;height:16px;border-radius:999px;background:#334155}
+.hdTrack .hdZone{position:absolute;left:62%;width:32%;top:0;bottom:0;border-radius:999px;background:rgba(74,222,128,.35)}
+.hdTrack .hdH{position:absolute;right:2%;top:-8px;width:6px;height:32px;border-radius:3px;background:repeating-linear-gradient(#fff 0 6px,#ef4444 6px 12px)}
+.hdTrack .hdMe{position:absolute;top:-4px;width:24px;height:24px;margin-left:-12px;border-radius:50%;background:var(--tc);border:3px solid #fff;transition:left .15s}
+.hdBox.now{background:rgba(74,222,128,.25)}
+.jumpBtn{margin:6px;min-height:70px;font-size:30px;font-weight:900;border-radius:20px;border:0;color:#fff;background:#0ea5e9;box-shadow:0 6px 0 rgba(0,0,0,.3);touch-action:manipulation}
+.jumpBtn.now{background:#22c55e;animation:jpulse .4s infinite alternate}
+.jumpBtn.air{opacity:.6}
+@keyframes jpulse{to{transform:scale(1.04)}}
+.chaseMsg{margin:6px 8px;padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.08);font-weight:800;text-align:center;font-size:16px}
+.chaseMsg.jail{background:rgba(239,68,68,.25)}
+.dashBtn{background:var(--tc);font-size:24px}
+.dashBtn:disabled{opacity:.5}
 </style>
 </head>
 <body>
@@ -635,13 +652,14 @@ class RelaySim {
 
 /* ---------- 100m 달리기 ---------- */
 class SprintSim {
-  constructor(ids, lanes) {
+  constructor(ids, lanes, hurdles) {
     this.type = 'sprint';
     this.LEN = 100;
+    this.hurdles = hurdles ? HURDLES : null; // 허들 위치(m)
     this.LIMIT = 45; // 45초가 지나면 경기 종료 (안 뛰는 학생 때문에 끝나지 않는 것 방지)
     this.events = [];
     this.r = new Map();
-    shuffle(ids.slice()).forEach((id, i) => this.r.set(id, { id, lane: i, pos: 0, vel: 0, fin: 0, rank: 0 }));
+    shuffle(ids.slice()).forEach((id, i) => this.r.set(id, { id, lane: i, pos: 0, vel: 0, fin: 0, rank: 0, air: 0, stun: 0, hit: [], clean: 0 }));
     this.lanes = Math.max(lanes || 0, this.r.size);
     this.phase = 'countdown';
     this.count = 3.5;
@@ -652,8 +670,15 @@ class SprintSim {
   step(id) {
     const q = this.r.get(id);
     if (!q || this.phase !== 'race' || q.fin) return;
+    if (q.stun > 0) return; // 넘어진 동안은 못 달림
     q.vel = Math.min(11, q.vel + 1.15);
   }
+  jump(id) {
+    const q = this.r.get(id);
+    if (!q || !this.hurdles || this.phase !== 'race' || q.fin || q.air > 0 || q.stun > 0) return;
+    q.air = HURDLE_AIR;
+  }
+  nextHurdle(q) { if (!this.hurdles) return -1; for (const h of this.hurdles) if (h > q.pos + 0.01) return h; return -1; }
   update(dt, isOn) {
     if (this.phase === 'countdown') {
       const prev = Math.ceil(this.count);
@@ -668,7 +693,17 @@ class SprintSim {
     for (const q of this.r.values()) {
       if (q.fin) continue;
       q.vel *= Math.exp(-1.5 * dt);
+      const prev = q.pos;
       q.pos += q.vel * dt;
+      if (q.air > 0) q.air = Math.max(0, q.air - dt);
+      if (q.stun > 0) q.stun = Math.max(0, q.stun - dt);
+      if (this.hurdles) for (let i = 0; i < this.hurdles.length; i++) {
+        const h = this.hurdles[i];
+        if (prev < h && q.pos >= h) {
+          if (q.air > 0) { q.clean++; }
+          else { q.hit.push(i); q.vel *= 0.2; q.stun = 0.55; q.pos = h + 0.05; this.events.push({ type: 'hurdleHit', id: q.id, i }); }
+        }
+      }
       if (q.pos >= this.LEN) {
         // 결승선을 넘은 정확한 순간으로 기록 보정
         const over = q.vel > 0 ? (q.pos - this.LEN) / q.vel : 0;
@@ -689,16 +724,24 @@ class SprintSim {
   }
   status(id) {
     const q = this.r.get(id);
-    if (!q) return { g: 'sprint', spectator: 1, sub: this.phase };
+    if (!q) return { g: 'sprint', spectator: 1, sub: this.phase, hd: this.hurdles ? 1 : 0 };
+    const extra = this.hurdles ? { hd: 1, nh: (() => { const h = this.nextHurdle(q); return h < 0 ? -1 : +(h - q.pos).toFixed(1); })(), air: q.air > 0 ? 1 : 0, stun: q.stun > 0 ? 1 : 0, hits: q.hit.length } : {};
+    return Object.assign(this.status0(id, q), extra);
+  }
+  status0(id, q) {
     return { g: 'sprint', sub: this.phase, dist: Math.floor(q.pos / 5) * 5, fin: q.fin ? Math.round(q.fin * 100) / 100 : 0, rank: q.rank, n: this.r.size };
   }
 }
 
+const HURDLES = [13, 21.5, 30, 38.5, 47, 55.5, 64, 72.5, 81, 89.5]; // 100m 허들처럼 10개
+const HURDLE_AIR = 0.75;
+
 /* ---------- 100m 대회: 한 번에 전부 / 예선 조 → 결승 ---------- */
 class SprintMeet {
-  constructor(ids, mode) {
+  constructor(ids, mode, hurdles) {
     this.type = 'sprint';
     this.LEN = 100;
+    this.hurdles = hurdles ? HURDLES : null;
     this.events = [];
     const n = ids.length;
     this.mode = mode === 'heats' && n >= 6 ? 'heats' : 'all';
@@ -717,11 +760,12 @@ class SprintMeet {
     this.stageIdx = 0; // 0..heats-1 예선, heats.length = 결승
     this.brk = 0;
     this.intro = this.mode === 'heats' ? 15 : 0; // 조 편성 발표 시간
-    this.cur = new SprintSim(this.heats[0], this.lanes);
+    this.cur = new SprintSim(this.heats[0], this.lanes, !!this.hurdles);
   }
   skipIntro() { if (this.intro > 0) this.intro = 0.01; }
   get isFinal() { return this.mode === 'all' || this.stageIdx >= this.heats.length; }
-  get label() { return this.mode === 'all' ? '100m 달리기' : this.isFinal ? '🏆 결승' : `예선 ${this.stageIdx + 1}조`; }
+  jump(id) { this.cur.jump(id); }
+  get label() { return this.mode === 'all' ? (this.hurdles ? '100m 허들' : '100m 달리기') : this.isFinal ? '🏆 결승' : `예선 ${this.stageIdx + 1}조`; }
   get r() { return this.cur.r; }
   get phase() { return this.intro > 0 ? 'intro' : this.brk > 0 ? 'break' : this.done ? 'done' : this.cur.phase; }
   get count() { return this.cur.count; }
@@ -738,7 +782,7 @@ class SprintMeet {
         this.brk = 0;
         this.stageIdx++;
         const ids = this.isFinal ? this.finalists : this.heats[this.stageIdx];
-        this.cur = new SprintSim(ids, this.lanes);
+        this.cur = new SprintSim(ids, this.lanes, !!this.hurdles);
         this.events.push({ type: 'heatStart', label: this.label });
       }
       return;
@@ -766,6 +810,10 @@ class SprintMeet {
     }
     const inCur = this.cur.r.has(id) && this.brk === 0;
     if (inCur) { const s = this.cur.status(id); s.label = this.label; return s; }
+    if (this.hurdles) { const s = this.status1(id); s.hd = 1; return s; }
+    return this.status1(id);
+  }
+  status1(id) {
     const h = this.heatOf.get(id);
     if (h === undefined) return { g: 'sprint', spectator: 1, sub: 'wait', title: '이번 판은 응원만!', note: '다음 판부터 함께 달려요' };
     let title, note;
@@ -858,6 +906,102 @@ class TugSim {
     const sg = q.team === 0 ? -1 : 1; // 내 쪽 방향
     return { g: 'tug', team: q.team, sub: this.phase, count: this.count, mx: +(this.x * sg / TUG.WIN).toFixed(2), yc: this.yc ? 1 : 0, sc: this.teams.map(tm => tm.score), mysc: this.teams[q.team].score, opsc: this.teams[1 - q.team].score, round: this.round, tl: Math.ceil(this.timeLeft), rw: this.phase === 'roundEnd' ? (this.lastRound === q.team ? 1 : this.lastRound < 0 ? 0 : -1) : undefined, win: this.phase === 'done' ? (this.winner === q.team ? 1 : this.winner < 0 ? 0 : -1) : undefined };
   }
+}
+
+/* ---------- 경찰과 도둑: 경찰이 도둑을 잡아 감옥에, 도둑은 감옥에 닿아 친구를 구출 ---------- */
+const CH = { hx: 15, hz: 9, jx: 11.5, jw: 3.5, jz: 3, T: 150, SPD: [5.4, 5.4], DASH: 1.75, DASH_T: 0.55, DASH_CD: 3.5, TAG: 0.8 };
+class ChaseSim {
+  constructor(ids, assign) {
+    this.type = 'chase';
+    this.events = [];
+    this.p = new Map();
+    let tl;
+    if (assign && ids.some(id => typeof assign.get(id) === 'number')) tl = teamSplit(ids, 2, assign);
+    else { const sh = shuffle(ids.slice()), nc = Math.max(1, Math.round(ids.length / 4)); tl = [sh.slice(0, nc), sh.slice(nc)]; }
+    if (!tl[1].length && tl[0].length > 1) tl[1].push(tl[0].pop());
+    this.pTeam = new Map();
+    tl.forEach((list, team) => list.forEach((id, k) => {
+      this.pTeam.set(id, team);
+      const x = team === 0 ? -CH.hx + 2 : -2 + (k % 4) * 2.2, z = ((k % 6) - 2.5) * 2.4;
+      this.p.set(id, { id, team, x, z, vx: 0, vz: 0, ix: 0, iz: 0, face: team === 0 ? Math.PI / 2 : -Math.PI / 2, jail: false, safe: 0, dashT: 0, dashCd: 0, tags: 0, saves: 0, caught: 0, rescueCd: 0 });
+    }));
+    this.phase = 'countdown'; this.t = 0; this.lastCount = 4; this.timeLeft = CH.T; this.winner = -1;
+  }
+  get count() { return this.phase === 'countdown' ? Math.max(1, Math.ceil(3 - this.t)) : 0; }
+  drain() { const e = this.events; this.events = []; return e; }
+  input(id, x, z) { const q = this.p.get(id); if (!q) return; q.ix = clamp(+x || 0, -1, 1); q.iz = clamp(+z || 0, -1, 1); }
+  dash(id) { const q = this.p.get(id); if (!q || q.jail || q.dashCd > 0 || this.phase !== 'play') return; q.dashT = CH.DASH_T; q.dashCd = CH.DASH_CD; }
+  free() { return [...this.p.values()].filter(q => q.team === 1 && !q.jail); }
+  jailed() { return [...this.p.values()].filter(q => q.team === 1 && q.jail); }
+  inJailZone(x, z) { return x > CH.jx - 0.6 && Math.abs(z) < CH.jz + 0.6; }
+  jailSpot(k) { return [CH.jx + 0.7 + (k % 3) * 1.0, -CH.jz + 0.8 + Math.floor(k / 3) * 1.1]; }
+  update(dt) {
+    this.t += dt;
+    if (this.phase === 'countdown') {
+      const c = this.count; if (c !== this.lastCount) { this.lastCount = c; this.events.push({ type: 'beep', n: c }); }
+      if (this.t >= 3) { this.phase = 'play'; this.t = 0; this.events.push({ type: 'go' }); }
+      return;
+    }
+    if (this.phase !== 'play') return;
+    this.timeLeft -= dt;
+    let jk = 0;
+    for (const q of this.p.values()) {
+      q.dashCd = Math.max(0, q.dashCd - dt); q.safe = Math.max(0, q.safe - dt); q.rescueCd = Math.max(0, q.rescueCd - dt);
+      if (q.jail) { const [jx, jz] = this.jailSpot(jk++); q.x += (jx - q.x) * Math.min(1, dt * 5); q.z += (jz - q.z) * Math.min(1, dt * 5); q.vx = q.vz = 0; q.face = -Math.PI / 2; continue; }
+      let spd = CH.SPD[q.team] * (q.dashT > 0 ? CH.DASH : 1);
+      q.dashT = Math.max(0, q.dashT - dt);
+      const m = Math.hypot(q.ix, q.iz), tx = m > 1 ? q.ix / m : q.ix, tz = m > 1 ? q.iz / m : q.iz;
+      q.vx += (tx * spd - q.vx) * Math.min(1, dt * 10); q.vz += (tz * spd - q.vz) * Math.min(1, dt * 10);
+      q.x = clamp(q.x + q.vx * dt, -CH.hx + 0.4, CH.hx - 0.4); q.z = clamp(q.z + q.vz * dt, -CH.hz + 0.4, CH.hz - 0.4);
+      if (q.team === 0 && this.inJailZone(q.x, q.z)) q.x = CH.jx - 0.6; // 경찰은 감옥 안에 못 들어감
+      if (Math.hypot(q.vx, q.vz) > 0.4) q.face = Math.atan2(q.vx, q.vz);
+    }
+    // 잡기
+    const cops = [...this.p.values()].filter(q => q.team === 0);
+    for (const th of this.free()) {
+      if (th.safe > 0) continue;
+      for (const c of cops) if (Math.hypot(c.x - th.x, c.z - th.z) < CH.TAG) {
+        th.jail = true; th.caught++; c.tags++; th.dashT = 0;
+        this.events.push({ type: 'tag', cop: c.id, thief: th.id });
+        break;
+      }
+    }
+    // 구출: 자유로운 도둑이 감옥 문(왼쪽 벽)에 닿으면 한 명 탈출
+    for (const th of this.free()) {
+      if (th.rescueCd > 0 || !this.inJailZone(th.x, th.z)) continue;
+      const jl = this.jailed(); if (!jl.length) continue;
+      const f = jl[0]; f.jail = false; f.safe = 2.5; f.x = CH.jx - 1.6; f.z = clamp(th.z + 1, -CH.hz + 1, CH.hz - 1);
+      th.saves++; th.rescueCd = 1.2; th.x = CH.jx - 1.2;
+      this.events.push({ type: 'rescue', by: th.id, freed: f.id });
+    }
+    const left = this.free().length;
+    if (left === 0 || this.timeLeft <= 0) {
+      this.phase = 'done'; this.winner = left === 0 ? 0 : 1;
+      this.events.push({ type: 'over' });
+    }
+  }
+  status(id) {
+    const q = this.p.get(id);
+    const base = { g: 'chase', sub: this.phase, count: this.count, tl: Math.ceil(Math.max(0, this.timeLeft)), left: this.free().length, total: [...this.p.values()].filter(x => x.team === 1).length, jailN: this.jailed().length };
+    if (!q) return Object.assign(base, { spectator: 1 });
+    return Object.assign(base, { role: q.team === 0 ? 'cop' : 'thief', jail: q.jail ? 1 : 0, safe: q.safe > 0 ? 1 : 0, dcd: +q.dashCd.toFixed(1), tags: q.tags, saves: q.saves, win: this.phase === 'done' ? (this.winner === q.team ? 1 : -1) : undefined });
+  }
+}
+function botChase(sim, p, dt) {
+  const q = sim.p.get(p.id); if (!q || sim.phase !== 'play') return;
+  p.bt2 = (p.bt2 || 0) - dt; if (p.bt2 > 0) return; p.bt2 = 0.25 + Math.random() * 0.2;
+  let tx = 0, tz = 0;
+  if (q.team === 0) {
+    let best = null, bd = 1e9; for (const th of sim.free()) { if (th.safe > 0) continue; const d = Math.hypot(th.x - q.x, th.z - q.z); if (d < bd) { bd = d; best = th; } }
+    if (best) { tx = best.x - q.x; tz = best.z - q.z; if (bd < 3 && Math.random() < 0.3) sim.dash(p.id); }
+  } else {
+    let near = null, nd = 1e9; for (const c of sim.p.values()) if (c.team === 0) { const d = Math.hypot(c.x - q.x, c.z - q.z); if (d < nd) { nd = d; near = c; } }
+    const goRescue = sim.jailed().length && (p.rescuer ?? (p.rescuer = Math.random() < 0.35));
+    if (goRescue && nd > 3) { tx = CH.jx - q.x; tz = 0 - q.z; }
+    else if (near) { tx = q.x - near.x; tz = q.z - near.z; if (nd < 2.5 && Math.random() < 0.4) sim.dash(p.id); }
+    tx += -q.x * 0.08 + (Math.random() - 0.5) * 2; tz += -q.z * 0.12 + (Math.random() - 0.5) * 2;
+  }
+  const m = Math.hypot(tx, tz) || 1; sim.input(p.id, tx / m, tz / m);
 }
 
 /* ---------- 피구 ---------- */
@@ -1398,6 +1542,12 @@ function botThink(sim, bots, dt) {
   if (!sim) return;
   for (const p of bots) {
     p.bt = (p.bt || 0) - dt;
+    if (sim.type === 'sprint' && sim.hurdles && sim.phase === 'race') { // 봇: 허들 앞에서 점프 (가끔 실수)
+      const q = sim.r.get(p.id);
+      if (q && !q.fin) { const h = sim.cur ? sim.cur.nextHurdle(q) : sim.nextHurdle(q); const d = h - q.pos;
+        if (h > 0 && d < 2.6 && d > 0.6 && q.air <= 0 && p.jh !== h) { p.jh = h; if (Math.random() < 0.82) sim.jump(p.id); } }
+    }
+    if (sim.type === 'chase') { botChase(sim, p, dt); continue; }
     if (sim.type === 'tug') { // 봇: 1초에 5~8번 연타
       if (p.tugPow === undefined) p.tugPow = 4 + Math.random() * 5;
       if (sim.phase === 'pull' && p.bt <= 0) { sim.step(p.id); p.bt = 1 / (p.tugPow * (0.8 + Math.random() * 0.4)); }
@@ -2070,6 +2220,22 @@ class Stage {
       t.position.set(-L / 2 + m, 0.9, W / 2 + 1.2);
       this.env.add(t);
     }
+    this.hurdleMeshes = [];
+    if (sim.hurdles) {
+      const barM = new T.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5 }), stripeM = new T.MeshStandardMaterial({ color: '#ef4444', roughness: 0.5 }), legM = new T.MeshStandardMaterial({ color: '#374151', roughness: 0.6 });
+      for (let ln = 0; ln < n; ln++) {
+        const row = [];
+        for (const hp of sim.hurdles) {
+          const g = new T.Group();
+          const bar = new T.Mesh(new T.BoxGeometry(0.08, 0.16, LW * 0.8), barM); bar.position.y = 0.72; bar.castShadow = true; g.add(bar);
+          const st = new T.Mesh(new T.BoxGeometry(0.085, 0.06, LW * 0.8), stripeM); st.position.y = 0.72; g.add(st);
+          for (const sd of [-1, 1]) { const lg = new T.Mesh(new T.BoxGeometry(0.06, 0.72, 0.06), legM); lg.position.set(0, 0.36, sd * LW * 0.38); g.add(lg); const ft = new T.Mesh(new T.BoxGeometry(0.4, 0.04, 0.06), legM); ft.position.set(0.15, 0.02, sd * LW * 0.38); g.add(ft); }
+          g.position.set(-L / 2 + hp, 0.06, this.sLaneZ(ln));
+          this.env.add(g); row.push(g);
+        }
+        this.hurdleMeshes.push(row);
+      }
+    }
     const fin = this.textSprite('🏁 결승', { size: 64, scale: 1.6, bg: '#111827' });
     fin.position.set(L / 2, 3.2, -W / 2 - 0.5);
     this.env.add(fin);
@@ -2271,6 +2437,26 @@ class Stage {
     } else if (e.type === 'halfChange') {
       this.bbPath.clear(); this.bbChase = null; this.bbSnap = true; this.bbAnim = null; this.bbPlay = null;
     }
+  }
+
+  buildChase(sim) {
+    this.clearEnv();
+    this.mode = 'chase';
+    const T = this.T;
+    this.box(CH.hx * 2, 0.06, CH.hz * 2, '#c8a46b', 0, 0.03, 0);
+    for (const [w, d, x, z] of [[CH.hx * 2, 0.25, 0, -CH.hz], [CH.hx * 2, 0.25, 0, CH.hz], [0.25, CH.hz * 2, -CH.hx, 0], [0.25, CH.hz * 2, CH.hx, 0]]) this.box(w, 0.5, d, '#94a3b8', x, 0.25, z, { cast: true });
+    // 감옥 (오른쪽): 바닥 + 쇠창살
+    this.box(CH.hx - CH.jx, 0.07, CH.jz * 2, '#475569', (CH.jx + CH.hx) / 2, 0.05, 0);
+    const barM = new T.MeshStandardMaterial({ color: '#1f2937', metalness: 0.6, roughness: 0.35 });
+    const bar = (x, z) => { const m = new T.Mesh(new T.CylinderGeometry(0.06, 0.06, 2.2, 8), barM); m.position.set(x, 1.1, z); m.castShadow = true; this.env.add(m); };
+    for (let z = -CH.jz; z <= CH.jz + 0.01; z += 0.6) if (Math.abs(z) > 1.0) bar(CH.jx, z); // 가운데는 문(구출하는 곳)
+    for (let x = CH.jx; x <= CH.hx; x += 0.6) { bar(x, -CH.jz); bar(x, CH.jz); }
+    this.box(CH.hx - CH.jx, 0.12, 0.12, '#1f2937', (CH.jx + CH.hx) / 2, 2.2, -CH.jz); this.box(CH.hx - CH.jx, 0.12, 0.12, '#1f2937', (CH.jx + CH.hx) / 2, 2.2, CH.jz);
+    this.box(0.12, 0.12, CH.jz * 2, '#1f2937', CH.jx, 2.2, 0);
+    this.box(0.1, 0.09, 2.0, '#fde047', CH.jx - 0.2, 0.06, 0); // 구출 문 표시
+    const sign = this.textSprite('🔒 감옥', { size: 60, scale: 1.1, bg: '#111827' }); sign.position.set((CH.jx + CH.hx) / 2, 3.0, 0); this.env.add(sign);
+    const door = this.textSprite('여기 닿으면 구출!', { size: 44, scale: 0.8, bg: 'rgba(202,138,4,.9)' }); door.position.set(CH.jx - 0.8, 0.6, 1.9); this.env.add(door);
+    const st = this.textSprite('👮 경찰 출발', { size: 44, scale: 0.8, bg: 'rgba(29,78,216,.85)' }); st.position.set(-CH.hx + 2, 0.6, CH.hz - 1); this.env.add(st);
   }
 
   buildTug(sim) {
@@ -2671,7 +2857,7 @@ class Stage {
       const u = av.userData, t = u.lastTg;
       if (!t) continue;
       a.push([idxOf(id), R(av.position.x), R(av.position.z), Math.round(u.face * 100), R(t.run || 0),
-        (t.hop ? 1 : 0) | (t.bat ? 2 : 0) | (t.catching ? 4 : 0) | (t.out ? 8 : 0) | (u.label.visible ? 16 : 0) | (u.swingT > 0 ? 32 : 0) | (u.throwT > 0 ? 64 : 0) | (t.hide ? 128 : 0) | (u.windT0 && !(u.relT0 && this.time - u.relT0 < PITCH_T) ? 256 : 0) | (t.lefty ? 512 : 0) | (t.fp === 'ch' ? 1024 : 0) | (t.fp === 'cl' ? 2048 : 0) | (t.fp === 'th' ? 4096 : 0) | (t.glove ? 8192 : 0) | (t.fp === 'cr' ? 16384 : 0) | (t.tug ? 32768 : 0)]);
+        (t.hop ? 1 : 0) | (t.bat ? 2 : 0) | (t.catching ? 4 : 0) | (t.out ? 8 : 0) | (u.label.visible ? 16 : 0) | (u.swingT > 0 ? 32 : 0) | (u.throwT > 0 ? 64 : 0) | (t.hide ? 128 : 0) | (u.windT0 && !(u.relT0 && this.time - u.relT0 < PITCH_T) ? 256 : 0) | (t.lefty ? 512 : 0) | (t.fp === 'ch' ? 1024 : 0) | (t.fp === 'cl' ? 2048 : 0) | (t.fp === 'th' ? 4096 : 0) | (t.glove ? 8192 : 0) | (t.fp === 'cr' ? 16384 : 0) | (t.tug ? 32768 : 0) | (t.air ? 65536 : 0) | (t.stun ? 131072 : 0) | (t.jail ? 262144 : 0)]);
     }
     let b = [];
     if (this.mode === 'dodge') b = this.ballMeshes.map(m => [R(m.position.x), R(m.position.y), R(m.position.z)]);
@@ -2702,6 +2888,7 @@ class Stage {
     else if (m === 'dodge') this.buildDodge({ balls: Array.from({ length: n || 2 }) });
     else if (m === 'baseball') this.buildBaseball({});
     else if (m === 'tug') this.buildTug({});
+    else if (m === 'chase') this.buildChase({});
     else this.buildLobby();
   }
   puppetTargets(targets) {
@@ -2712,7 +2899,7 @@ class Stage {
       const id = 'p' + a[0];
       if (!this.avatars.has(id)) continue;
       const fl = a[5];
-      targets.set(id, { x: a[1] / 10, z: a[2] / 10, y: 0, face: a[3] / 100, run: a[4] / 10, hop: !!(fl & 1), bat: !!(fl & 2), catching: !!(fl & 4), out: !!(fl & 8), label: !!(fl & 16), sw: !!(fl & 32), th: !!(fl & 64), hide: !!(fl & 128), wd: !!(fl & 256), lefty: !!(fl & 512), glove: !!(fl & 8192), fp: fl & 1024 ? 'ch' : fl & 2048 ? 'cl' : fl & 4096 ? 'th' : fl & 16384 ? 'cr' : undefined, tug: !!(fl & 32768), pw: S.tp || 0.6, k: 9 });
+      targets.set(id, { x: a[1] / 10, z: a[2] / 10, y: 0, face: a[3] / 100, run: a[4] / 10, hop: !!(fl & 1), bat: !!(fl & 2), catching: !!(fl & 4), out: !!(fl & 8), label: !!(fl & 16), sw: !!(fl & 32), th: !!(fl & 64), hide: !!(fl & 128), wd: !!(fl & 256), lefty: !!(fl & 512), glove: !!(fl & 8192), fp: fl & 1024 ? 'ch' : fl & 2048 ? 'cl' : fl & 4096 ? 'th' : fl & 16384 ? 'cr' : undefined, tug: !!(fl & 32768), air: !!(fl & 65536), stun: !!(fl & 131072), jail: !!(fl & 262144), y: fl & 65536 ? 0.6 : 0, pw: S.tp || 0.6, k: 9 });
     }
     const b = S.b || [];
     const place = (m, v) => { if (!m) return; m.visible = !!v; if (v) m.position.lerp(new this.T.Vector3(v[0] / 10, v[1] / 10, v[2] / 10), 0.5); };
@@ -2835,7 +3022,11 @@ class Stage {
       this.setCam(this.sCamX - 3, dist * 0.85, dist * 0.8, this.sCamX + 1, 0, 0);
       for (const q of sim.r.values()) {
         const done = !!q.fin;
-        targets.set(q.id, { x: this.sX(q.pos) + (done ? 2 + (q.rank % 3) : 0), z: this.sLaneZ(q.lane), face: Math.PI / 2, run: done ? 0 : q.vel, y: 0, label: true, hop: done && q.rank <= 3 });
+        const jy = q.air > 0 ? Math.sin(Math.PI * (1 - q.air / HURDLE_AIR)) * 0.95 : 0; // 허들 점프
+        targets.set(q.id, { x: this.sX(q.pos) + (done ? 2 + (q.rank % 3) : 0), z: this.sLaneZ(q.lane), face: Math.PI / 2, run: done ? 0 : q.stun > 0 ? 0 : q.vel, y: jy, label: true, hop: done && q.rank <= 3, air: q.air > 0, stun: q.stun > 0 });
+        // 걸려 넘어진 허들은 쓰러뜨리기
+        const row = this.hurdleMeshes && this.hurdleMeshes[q.lane];
+        if (row) row.forEach((g, i) => { const down = q.hit.includes(i); g.rotation.z += ((down ? -1.45 : 0) - g.rotation.z) * Math.min(1, dt * 10); });
       }
     } else if (this.mode === 'baseball' && sim) {
       // 시점: 타석 중엔 타자 등 뒤에서(투수 정면), 타구가 나가면 수비·주루가 보이게 높이 전환
@@ -2943,6 +3134,11 @@ class Stage {
         }
       }
       if (sim.phase === 'aim') { this.bbAnim = null; this.bbPlay = null; }
+    } else if (this.mode === 'chase' && sim) {
+      this.setCam(0, 18.5, 20, 0, 0, 0.5);
+      for (const q of sim.p.values()) {
+        targets.set(q.id, { x: q.x, z: q.z, face: q.face, run: q.jail ? 0 : Math.hypot(q.vx, q.vz), y: 0, label: true, jail: q.jail, hop: sim.phase === 'done' && q.team === sim.winner, cop: q.team === 0, safe: q.safe > 0 });
+      }
     } else if (this.mode === 'tug' && sim) {
       this.tugX = sim.x; this.tugYc = sim.yc;
       const span = Math.max(...sim.teams.map(tm => tm.members.length)) * 0.62 + 4;
@@ -3056,6 +3252,9 @@ class Stage {
       else if (onMound) this.posePitcher(u, dt, lL, lR, aL, aR);
       else if (this.mode === 'baseball' && tg.glove) this.poseFielder(u, tg, run, dt, lL, lR, aL, aR);
       else if (this.mode === 'tug' && tg.tug) this.poseTug(u, tg, lL, lR, aL, aR);
+      else if (tg.jail) { aL.rotation.set(-2.6, 0, 0.5); aR.rotation.set(-2.6, 0, -0.5); u.inner.position.y = Math.abs(Math.sin(this.time * 4 + (u.seed || 0))) * 0.08; } // 감옥: 손 들고 구해줘~
+      else if (tg.air) { u.inner.rotation.x = 0.35; lL.rotation.x = -1.3; lR.rotation.x = 0.9; aL.rotation.set(-2.2, 0, 0.3); aR.rotation.set(0.6, 0, -0.3); } // 허들 넘는 자세
+      else if (tg.stun) { u.inner.rotation.x = 0.7; aL.rotation.set(-1.6, 0, 0.4); aR.rotation.set(-1.6, 0, -0.4); } // 걸려서 휘청
       else {
         u.inner.rotation.y = 0; aL.rotation.y = 0; aR.rotation.y = 0; lL.rotation.y = 0; lR.rotation.y = 0;
         if (u.throwT > 0) { u.throwT -= dt; aR.rotation.x = -2.8 + 3.4 * (1 - Math.max(0, u.throwT) / 0.35); }
@@ -3250,7 +3449,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1212-1728';
+const BUILD = '1212-1741';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -3417,7 +3616,7 @@ window.addEventListener('error', e => showErr('오류: ' + (e.message || e.error
 window.addEventListener('unhandledrejection', e => showErr('오류: ' + (e.reason && e.reason.message || e.reason)));
 function nullStage() {
   const noop = () => { };
-  return { syncAvatars: noop, buildTug: noop, resetRunners: noop, buildLobby: noop, buildRelay: noop, buildDodge: noop, buildSprint: noop, buildBaseball: noop, bbEvent: noop, snapshot: () => ({ a: [], b: [], fx: [] }), roster: () => [], spawnText: noop, spawnRing: noop, avatarPos: () => null, update: noop, laneZ: () => 0 };
+  return { syncAvatars: noop, buildChase: noop, buildTug: noop, resetRunners: noop, buildLobby: noop, buildRelay: noop, buildDodge: noop, buildSprint: noop, buildBaseball: noop, bbEvent: noop, snapshot: () => ({ a: [], b: [], fx: [] }), roster: () => [], spawnText: noop, spawnRing: noop, avatarPos: () => null, update: noop, laneZ: () => 0 };
 }
 
 /* ---------- 배경음악 (교실 화면, 선생님 컴퓨터에만 저장) ---------- */
@@ -3606,9 +3805,10 @@ async function startHost() {
         <div id="plist" class="plist"><div class="empty">폰 카메라로 QR을 찍으면 여기에 이름이 나타나요</div></div>
         <p class="hint" id="plHint">이름을 누르면 그 학생을 내보낼 수 있어요</p>
         <div class="controls">
-          <div class="seg" id="gameSeg"><button data-g="relay" class="on">🏃 이어달리기</button><button data-g="sprint">⏱️ 100m 달리기</button><button data-g="dodge">🏐 피구</button><button data-g="baseball">⚾ 야구</button><button data-g="tug">🪢 줄다리기</button></div>
+          <div class="seg" id="gameSeg"><button data-g="relay" class="on">🏃 이어달리기</button><button data-g="sprint">⏱️ 100m 달리기</button><button data-g="dodge">🏐 피구</button><button data-g="baseball">⚾ 야구</button><button data-g="tug">🪢 줄다리기</button><button data-g="chase">🚓 경찰과 도둑</button></div>
           <div class="seg" id="teamSeg"><span>팀 수</span><button data-n="2">2</button><button data-n="3">3</button><button data-n="4" class="on">4</button></div>
           <div class="seg" id="tmSeg"><span>팀 구성</span><button data-t="auto" class="on">🎲 자동(랜덤)</button><button data-t="hand">✋ 선생님이 직접</button></div>
+          <div class="seg" id="skSeg"><span>종목</span><button data-k="flat" class="on">🏃 100m</button><button data-k="hurdle">🚧 허들</button></div>
           <div class="seg" id="spSeg"><span>방식</span><button data-s="all" class="on">🏃 한 번에 다 같이</button><button data-s="heats">🏅 예선 → 결승</button></div>
           <div id="tmInfo" class="tmInfo hidden"></div>
           <div id="rules" class="rules"></div>
@@ -3663,15 +3863,18 @@ async function startHost() {
 
   const players = new Map(); // id -> {id,name,bot,conn,connected}
   const kicked = new Set();
-  let sim = null, mode = 'relay', teamCount = 4, code = '', teamHand = false, sprintMode = 'all';
+  let sim = null, mode = 'relay', teamCount = 4, code = '', teamHand = false, sprintMode = 'all', sprintKind = 'flat';
   const handTeams = new Map(); // 선생님이 직접 짠 팀: id → 팀 번호
   let bbMsg = '', bbMsgT = 0;
   let botN = 0, numCounter = 0, lastPush = 0, overShown = false, goFlash = 0;
 
+  const CHASE_COLORS = ['#1d4ed8', '#f59e0b'], CHASE_NAMES = ['👮 경찰', '🦹 도둑'];
   const RULES = {
     relay: '왕복 이어달리기! 내 차례가 되면 폰이 진동해요. <b>왼발·오른발 버튼을 양손으로 빠르게</b> 두드리거나 <b>폰을 꼭 쥐고 제자리 뛰기</b>를 하면 빨리 달려요. 차례가 아닌 친구는 <b>응원</b>하면 우리 팀이 조금 빨라져요!',
     baseball: '두 팀 미니 야구 3이닝! <b>투수</b>는 폰에서 구종·코스를 고르고 힘 게이지로 던져요. <b>타자</b>는 공이 들어오는 순간 스윙! 볼이면 참아도 돼요. 수비와 주루는 자동이에요. 투수 교체는 경기 중 왼쪽 아래 메뉴에서.',
     sprint: '모두 함께 100m 달리기! 출발 신호가 나면 <b>왼발·오른발 버튼을 양손으로 빠르게</b> 두드리거나 <b>폰을 꼭 쥐고 제자리 뛰기</b>! 결승선을 통과하는 순간 <b>내 기록(초)</b>이 찍혀요.',
+    hurdle: '100m 허들! 달리기 버튼을 연타하다가 허들 앞에서 <b>⤴ 점프</b>를 눌러 넘어요. 폰에 <b>다음 허들까지 남은 거리</b>가 나와요. 허들에 걸리면 넘어져서 느려져요! (예선 → 결승도 가능)',
+    chase: '경찰과 도둑! 👮 <b>경찰</b>은 도둑을 터치해서 감옥에 가두고, 🦹 <b>도둑</b>은 도망다니다가 <b>감옥 문(노란 선)</b>에 닿아 친구를 구해요. 조이스틱으로 움직이고 <b>💨 대시</b>로 순간 가속! 시간 안에 도둑을 모두 잡으면 경찰 승, 한 명이라도 남으면 도둑 승! (직접 팀 짜기: 빨강 = 경찰, 파랑 = 도둑)',
     tug: '두 팀 줄다리기 3판 2선승! 출발 신호가 나면 <b>당겨! 버튼을 마구 연타</b>! 화면에 <b>“영차!”</b>가 뜰 때 누르면 힘이 <b>2배</b>예요. 줄 가운데 빨간 깃발이 우리 팀 선을 넘으면 승리! 인원이 달라도 1인당 힘으로 계산해서 공평해요.',
     dodge: '두 팀 피구! 조이스틱으로 움직이고, 공 가까이 가면 자동으로 주워요. <b>던지기를 길게 눌러 힘을 모았다가 초록 구간에서 떼면</b> 강슛! 너무 오래 누르면 빗나가요. 공이 날아올 때 <b>잡기</b>를 누르면 받아낼 수 있어요. 맞으면 외야로! 외야에서 상대를 맞히면 <b>부활</b>해요.'
   };
@@ -3680,6 +3883,7 @@ async function startHost() {
     if (sim?.type === 'relay') { const t = sim.pTeam.get(id); if (t !== undefined) return TEAM_COLORS[t]; }
     if (sim?.type === 'dodge') { const q = sim.p.get(id); if (q) return TEAM_COLORS[q.team]; }
     if (sim?.type === 'tug') { const t = sim.pTeam.get(id); if (t !== undefined) return TEAM_COLORS[t]; }
+    if (sim?.type === 'chase') { const t = sim.pTeam.get(id); if (t !== undefined) return CHASE_COLORS[t]; }
     if (sim?.type === 'baseball') { const t = sim.pTeam.get(id); if (t !== undefined) return TEAM_COLORS[t]; }
     if (!sim && teamHand && mode !== 'sprint' && handTeams.has(id)) return TEAM_COLORS[handTeams.get(id)];
     return null;
@@ -3745,6 +3949,7 @@ async function startHost() {
     $('#teamSeg').style.display = m === 'relay' ? '' : 'none';
     $('#tmSeg').style.display = m === 'sprint' ? 'none' : '';
     $('#spSeg').style.display = m === 'sprint' ? '' : 'none';
+    $('#skSeg').style.display = m === 'sprint' ? '' : 'none';
     if (players.size) refreshLobby();
     $('#rules').innerHTML = RULES[m];
   }
@@ -3760,6 +3965,12 @@ async function startHost() {
     teamHand = b.dataset.t === 'hand';
     for (const x of $('#tmSeg').querySelectorAll('button')) x.classList.toggle('on', x === b);
     refreshLobby();
+  });
+  $('#skSeg').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    sprintKind = b.dataset.k;
+    for (const x of $('#skSeg').querySelectorAll('button')) x.classList.toggle('on', x === b);
+    $('#rules').innerHTML = sprintKind === 'hurdle' ? RULES.hurdle : RULES.sprint;
   });
   $('#spSeg').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
@@ -3952,7 +4163,9 @@ async function startHost() {
     if (!p.connected) { p.connected = true; p.lastKey = ''; refreshLobby(); }
     if (paused && d.t !== 'look' && d.t !== 'cheer') return; // 멈춤 중에는 조작 무시
     switch (d.t) {
-      case 'in': if (sim?.type === 'dodge') sim.input(p.id, d.x, d.y); break;
+      case 'in': if (sim?.type === 'dodge' || sim?.type === 'chase') sim.input(p.id, d.x, d.y); break;
+      case 'jump': if (sim?.type === 'sprint') sim.jump(p.id); break;
+      case 'dash': if (sim?.type === 'chase') sim.dash(p.id); break;
       case 'step': {
         const n = Math.max(0, Math.min(3, d.n | 0 || 1));
         if (sim?.type === 'relay' || sim?.type === 'sprint' || sim?.type === 'tug') for (let i = 0; i < n; i++) sim.step(p.id);
@@ -4045,10 +4258,10 @@ async function startHost() {
     if (ids.length < 2) { alert('2명 이상 들어와야 시작할 수 있어요.\n(혼자 미리 보려면 "테스트 봇"을 추가해 보세요)'); return; }
     document.querySelector('.bbSwap')?.remove();
     const assign = teamHand ? (fillHandTeams(), handTeams) : null;
-    sim = m === 'relay' ? new RelaySim(ids, teamCount, assign) : m === 'sprint' ? new SprintMeet(ids, sprintMode) : m === 'baseball' ? new BaseballSim(ids, 3, assign) : m === 'tug' ? new TugSim(ids, assign) : new DodgeSim(ids, assign);
+    sim = m === 'relay' ? new RelaySim(ids, teamCount, assign) : m === 'sprint' ? new SprintMeet(ids, sprintMode, sprintKind === 'hurdle') : m === 'chase' ? new ChaseSim(ids, assign) : m === 'baseball' ? new BaseballSim(ids, 3, assign) : m === 'tug' ? new TugSim(ids, assign) : new DodgeSim(ids, assign);
     if (m === 'sprint' && sprintMode === 'heats' && sim.mode !== 'heats') alert('예선은 6명 이상일 때 할 수 있어요. 이번엔 다 같이 뛰어요!');
     overShown = false;
-    if (m === 'relay') stage.buildRelay(sim); else if (m === 'sprint') stage.buildSprint(sim); else if (m === 'baseball') stage.buildBaseball(sim); else if (m === 'tug') stage.buildTug(sim); else stage.buildDodge(sim);
+    if (m === 'relay') stage.buildRelay(sim); else if (m === 'sprint') stage.buildSprint(sim); else if (m === 'baseball') stage.buildBaseball(sim); else if (m === 'tug') stage.buildTug(sim); else if (m === 'chase') stage.buildChase(sim); else stage.buildDodge(sim);
     stage.syncAvatars(players, teamColorOf);
     $('#lobbyPanel').classList.add('hidden');
     $('#result').classList.add('hidden');
@@ -4118,6 +4331,13 @@ async function startHost() {
       const board = h('div', { class: 'board' });
       hud.append(clock, board);
       hudEls = { clock: clock.lastChild, lab: clock.firstChild, board, last: '' };
+    } else if (sim.type === 'chase') {
+      hud.className = 'dodgeHud';
+      const a = h('div', { class: 'tscore', style: `--c:${CHASE_COLORS[0]}` }, h('small', { text: '👮 잡은 도둑' }), h('b'));
+      const tm = h('div', { class: 'timer' });
+      const b = h('div', { class: 'tscore', style: `--c:${CHASE_COLORS[1]}` }, h('small', { text: '🦹 남은 도둑' }), h('b'));
+      hud.append(a, tm, b);
+      hudEls = { a: a.lastChild, b: b.lastChild, tm };
     } else if (sim.type === 'tug') {
       hud.className = 'dodgeHud tugHud';
       const a = h('div', { class: 'tscore', style: `--c:${TEAM_COLORS[0]}` }, h('small', { text: TEAM_NAMES[0] }), h('b'));
@@ -4160,6 +4380,10 @@ async function startHost() {
       if (sim.phase === 'aim') e.pinfo.textContent = `투수가 공을 고르는 중… ${Math.max(0, Math.ceil(12 - sim.timer))}`;
       else if (sim.pitch && sim.phase !== 'done') e.pinfo.textContent = `${BB.pitches[sim.pitch.k].name} ${sim.pitch.kmh}km/h`;
       e.sels.forEach((sel, ti) => { if (document.activeElement !== sel && sel.value !== sim.teams[ti].pitcher) sel.value = sim.teams[ti].pitcher; });
+    } else if (sim.type === 'chase') {
+      hudEls.a.textContent = sim.jailed().length; hudEls.b.textContent = sim.free().length;
+      const tl = Math.max(0, Math.ceil(sim.timeLeft));
+      hudEls.tm.textContent = sim.phase === 'done' ? '경기 끝' : `${Math.floor(tl / 60)}:${String(tl % 60).padStart(2, '0')}`;
     } else if (sim.type === 'tug') {
       hudEls.a.textContent = sim.teams[0].score; hudEls.b.textContent = sim.teams[1].score;
       hudEls.tm.textContent = sim.phase === 'pull' ? `${sim.round}판 · ${Math.max(0, Math.ceil(sim.timeLeft))}초` : sim.phase === 'done' ? '경기 끝' : `${sim.round}판`;
@@ -4195,7 +4419,7 @@ async function startHost() {
     else if (bbMsgT > 0) center.textContent = bbMsg;
     else if (sim.phase === 'break') center.textContent = '';
     else center.textContent = '';
-    center.classList.toggle('small', (sim.type === 'baseball' || sim.type === 'sprint' || sim.type === 'tug') && (goFlash > 0 || bbMsgT > 0));
+    center.classList.toggle('small', (sim.type === 'baseball' || sim.type === 'sprint' || sim.type === 'tug' || sim.type === 'chase') && (goFlash > 0 || bbMsgT > 0));
   }
 
   function handleEvents(evs) {
@@ -4289,6 +4513,9 @@ async function startHost() {
           if (e.team >= 0) { crowd.play('double'); bbMsg = `${e.round}판: ${TEAM_NAMES[e.team]} 승리!`; } else bbMsg = `${e.round}판: 무승부`;
           bbMsgT = 3.2; break;
         }
+        case 'tag': { sfx.tone(300, 0.2, 'sawtooth', 0.09); const pp = players.get(e.thief); bbMsg = `🚨 ${pp ? pp.name : '도둑'} 체포!`; bbMsgT = 1.4; const pos = stage.avatarPos?.(e.thief); if (pos) stage.spawnRing?.(pos.x, pos.z, '#1d4ed8'); break; }
+        case 'rescue': { sfx.tone(660, 0.12, 'triangle', 0.1); sfx.tone(880, 0.16, 'triangle', 0.1, 0.12); const a = players.get(e.by), b = players.get(e.freed); bbMsg = `🔓 ${a ? a.name : ''} → ${b ? b.name : ''} 구출!`; bbMsgT = 1.6; break; }
+        case 'hurdleHit': sfx.tone(140, 0.15, 'square', 0.06); break;
         case 'roundStart': bbMsg = `${e.round}판 준비!`; bbMsgT = 1.5; break;
         case 'heatDone': {
           sfx.whistle();
@@ -4331,7 +4558,7 @@ async function startHost() {
         }
       }
     } else if (sim.type === 'sprint') {
-      card.append(h('h2', { text: sim.mode === 'heats' ? '🏆 100m 결승 기록' : '⏱️ 100m 달리기 기록' }));
+      card.append(h('h2', { text: (sim.mode === 'heats' ? '🏆 ' : '⏱️ ') + (sim.hurdles ? '100m 허들' : '100m') + (sim.mode === 'heats' ? ' 결승 기록' : ' 기록') }));
       const b = sim.board();
       const list = h('div', { class: 'rlist' });
       b.forEach((q, i) => {
@@ -4347,6 +4574,14 @@ async function startHost() {
         sim.results.forEach((res, i) => hs.append(h('div', { text: `예선 ${i + 1}조: ` + res.filter(x => x.fin).map(x => `${x.rank}. ${players.get(x.id)?.name || '?'} ${x.fin.toFixed(2)}초`).join('  ·  ') })));
         card.append(hs);
       }
+    } else if (sim.type === 'chase') {
+      const w = sim.winner;
+      card.append(h('h2', { text: w === 0 ? '👮 경찰 승리! 도둑을 모두 잡았어요' : `🦹 도둑 승리! ${sim.free().length}명이 끝까지 살아남았어요` }));
+      const cops = [...sim.p.values()].filter(q => q.team === 0).sort((a, b) => b.tags - a.tags).slice(0, 3);
+      const ths = [...sim.p.values()].filter(q => q.team === 1).sort((a, b) => (b.saves * 2 - b.caught) - (a.saves * 2 - a.caught)).slice(0, 3);
+      card.append(h('h3', { text: '⭐ 오늘의 활약' }));
+      for (const q of cops) { const p = players.get(q.id); if (p) card.append(h('div', { class: 'rrow', style: `--c:${CHASE_COLORS[0]}` }, h('b', { text: '👮' }), h('span', { text: p.name }), h('small', { text: `체포 ${q.tags}명` }))); }
+      for (const q of ths) { const p = players.get(q.id); if (p) card.append(h('div', { class: 'rrow', style: `--c:${CHASE_COLORS[1]}` }, h('b', { text: '🦹' }), h('span', { text: p.name }), h('small', { text: `구출 ${q.saves}번 · 잡힘 ${q.caught}번${q.jail ? '' : ' · 생존'}` }))); }
     } else if (sim.type === 'tug') {
       const w = sim.winner;
       card.append(h('h2', { text: w < 0 ? '🤝 무승부!' : `🏆 ${TEAM_NAMES[w]} 승리!` }));
@@ -4680,7 +4915,7 @@ function startController(code) {
     if (s.g !== curG) { curG = s.g; window.__curG = curG; build(s.g); }
     pv.show(s.g !== 'lobby' && !!s.g);
     root.style.setProperty('--tc', s.tc || '#6366f1');
-    const fn = { lobby: updLobby, relay: updRelay, sprint: updSprint, dodge: updDodge, baseball: updBaseball, tug: updTug }[s.g];
+    const fn = { lobby: updLobby, relay: updRelay, sprint: updSprint, dodge: updDodge, baseball: updBaseball, tug: updTug, chase: updChase }[s.g];
     fn && fn(s);
     last = s;
   }
@@ -4694,6 +4929,7 @@ function startController(code) {
     else if (g === 'baseball') buildBaseball();
     else if (g === 'dodge') buildDodge();
     else if (g === 'tug') buildTug();
+    else if (g === 'chase') buildChase();
   }
   /* 로비: 내 캐릭터 꾸미기 */
   let L = null, lookTimer = null, autoNum = 0;
@@ -4756,6 +4992,74 @@ function startController(code) {
   function updLobby(s) {
     const n = $('#myName', view); if (n) n.textContent = s.name;
     if (s.num && s.num !== autoNum) { autoNum = s.num; drawLook(); }
+  }
+
+  /* 경찰과 도둑 */
+  let CS = null;
+  function buildChase() {
+    CS = {};
+    CS.top = h('div', { class: 'dTop' }); CS.role = h('b'); CS.state = h('span'); CS.time = h('span', { class: 'dTime' });
+    CS.top.append(CS.role, CS.state, CS.time);
+    const pad = h('div', { class: 'pad' }), base = h('div', { class: 'jbase' }), knob = h('div', { class: 'jknob' });
+    base.append(knob); pad.append(base, h('span', { class: 'padHint', text: '여기를 누르고 움직여요' }));
+    CS.dash = h('button', { class: 'act dashBtn', text: '💨 대시' });
+    CS.msg = h('div', { class: 'chaseMsg' });
+    view.append(CS.top, CS.msg, h('div', { class: 'dMain' }, pad, h('div', { class: 'acts' }, CS.dash)));
+    attachJoystick(pad, base, knob, 'chase');
+    onTap(CS.dash, () => { send({ t: 'dash' }); buzz(30); popAnim(CS.dash); });
+  }
+  function updChase(s) {
+    if (!CS) return;
+    const cop = s.role === 'cop';
+    root.style.setProperty('--tc', cop ? '#1d4ed8' : '#f59e0b');
+    CS.role.textContent = s.spectator ? '응원 중' : cop ? '👮 경찰' : '🦹 도둑';
+    CS.state.textContent = `남은 도둑 ${s.left}/${s.total}`;
+    CS.time.textContent = s.sub === 'play' ? `${Math.floor(s.tl / 60)}:${String(s.tl % 60).padStart(2, '0')}` : '';
+    let msg = '';
+    if (s.sub === 'countdown') msg = `${s.count} · ${cop ? '도둑을 잡아 감옥으로!' : '경찰을 피해 도망쳐!'}`;
+    else if (s.sub === 'done') msg = s.win > 0 ? '🏆 우리 편 승리!' : '다음엔 꼭 이기자!';
+    else if (cop) msg = `도둑을 터치하면 체포! 지금까지 ${s.tags}명`;
+    else if (s.jail) msg = '🔒 감옥에 갇혔어요… 친구가 구하러 올 때까지 기다려요';
+    else if (s.safe) msg = '🛡️ 탈출! 잠깐 동안 안 잡혀요';
+    else msg = s.jailN ? `감옥에 ${s.jailN}명! 노란 문에 닿으면 구출` : '경찰을 피해 도망쳐요!';
+    CS.msg.textContent = msg;
+    CS.msg.classList.toggle('jail', !!s.jail);
+    CS.dash.disabled = !!s.jail || s.sub !== 'play' || s.dcd > 0;
+    CS.dash.textContent = s.dcd > 0 ? `💨 ${Math.ceil(s.dcd)}` : '💨 대시';
+    if (s.jail && !CS.wasJail) buzz([300, 100, 300]);
+    if (!s.jail && CS.wasJail) buzz([80, 50, 80]);
+    CS.wasJail = s.jail;
+  }
+  function attachJoystick(pad, base, knob, gname) {
+    let jp = null, ox = 0, oy = 0, jx = 0, jy = 0, lastSend = 0, sentX = 9, sentY = 9;
+    const R0 = 45;
+    const sendIn = force => {
+      const now = performance.now(), x = Math.round(jx * 10) / 10, y = Math.round(jy * 10) / 10, same = x === sentX && y === sentY;
+      if (!force && (now - lastSend < 80 || same)) return;
+      if (force && same && now - lastSend < 400) return;
+      lastSend = now; sentX = x; sentY = y; send({ t: 'in', x, y });
+    };
+    const moveTo = (x, y) => {
+      let dx = (x - ox) / R0, dy = (y - oy) / R0; const m = Math.hypot(dx, dy);
+      if (m > 1) { dx /= m; dy /= m; }
+      knob.style.transform = `translate(${dx * R0}px, ${dy * R0}px)`;
+      if (m < 0.15) { dx = 0; dy = 0; }
+      jx = dx; jy = dy; sendIn(false);
+    };
+    const start = (x, y) => { const r = pad.getBoundingClientRect(); ox = x; oy = y; base.style.left = (ox - r.left) + 'px'; base.style.top = (oy - r.top) + 'px'; base.classList.add('on'); moveTo(x, y); };
+    const release = () => { jp = null; jx = 0; jy = 0; knob.style.transform = ''; base.classList.remove('on'); sentX = 0; sentY = 0; lastSend = performance.now(); send({ t: 'in', x: 0, y: 0 }); setTimeout(() => { if (jp === null) send({ t: 'in', x: 0, y: 0 }); }, 200); };
+    if (HAS_TOUCH) {
+      pad.addEventListener('touchstart', e => { e.preventDefault(); if (jp !== null) return; const t = e.changedTouches[0]; jp = t.identifier; start(t.clientX, t.clientY); }, { passive: false });
+      pad.addEventListener('touchmove', e => { e.preventDefault(); for (const t of e.changedTouches) if (t.identifier === jp) moveTo(t.clientX, t.clientY); }, { passive: false });
+      const end = e => { for (const t of e.changedTouches) if (t.identifier === jp) release(); };
+      pad.addEventListener('touchend', end); pad.addEventListener('touchcancel', end);
+    } else {
+      pad.addEventListener('pointerdown', e => { e.preventDefault(); jp = e.pointerId; try { pad.setPointerCapture(jp); } catch (er) { } start(e.clientX, e.clientY); });
+      pad.addEventListener('pointermove', e => { if (e.pointerId === jp) moveTo(e.clientX, e.clientY); });
+      const up = e => { if (e.pointerId === jp) release(); };
+      pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up);
+    }
+    const iv = setInterval(() => { if (curG !== gname) { clearInterval(iv); return; } if (jp !== null) sendIn(true); }, 100);
   }
 
   /* 줄다리기 */
@@ -4822,7 +5126,13 @@ function startController(code) {
       onTap(h('button', { class: 'foot', text: '🦶 왼발' }), e => foot(e.currentTarget)),
       onTap(h('button', { class: 'foot', text: '오른발 🦶' }), e => foot(e.currentTarget)));
     R.shake = h('button', { class: 'sm ghost', text: '📳 흔들어서 달리기 켜기', onclick: toggleShake });
-    view.append(R.team, R.clock, R.title, R.bar, R.sub, R.feet, R.shake);
+    // 허들: 다음 허들까지 거리 + 점프 버튼
+    R.hd = h('div', { class: 'hdBox hidden' }, h('div', { class: 'hdInfo' }), h('div', { class: 'hdTrack' }, h('i', { class: 'hdMe' }), h('i', { class: 'hdH' }), h('i', { class: 'hdZone' })));
+    R.jump = onTap(h('button', { class: 'jumpBtn hidden', text: '⤴ 점프!' }), () => {
+      if (!last || last.sub !== 'race' || last.fin) return;
+      send({ t: 'jump' }); buzz(25); popAnim(R.jump);
+    });
+    view.append(R.team, R.clock, R.title, R.bar, R.sub, R.hd, R.jump, R.feet, R.shake);
     sprintT0 = 0; sprintRunning = false;
   }
   function tickSprint() {
@@ -4861,6 +5171,23 @@ function startController(code) {
       R.title.textContent = '시간 초과! 다음엔 끝까지!'; R.sub.textContent = '';
     }
     const running = s.sub === 'race' && !s.fin;
+    if (R.hd) {
+      const hd = !!s.hd && !s.fin && s.sub !== 'done';
+      R.hd.classList.toggle('hidden', !hd); R.jump.classList.toggle('hidden', !hd);
+      R.team.textContent = s.hd ? '🚧 100m 허들' : '⏱️ 100m 달리기';
+      if (hd) {
+        const nh = s.nh;
+        const zone = nh > 0.5 && nh < 3.2;
+        R.hd.firstChild.textContent = s.stun ? '💥 허들에 걸렸어요! 다시 달려요' : nh < 0 ? '마지막 허들 통과! 결승까지 전력 질주!' : `다음 허들까지 ${nh.toFixed(1)}m` + (s.hits ? ` · 걸린 허들 ${s.hits}개` : '');
+        const pct = nh < 0 ? 100 : Math.max(0, Math.min(100, (1 - nh / 8.5) * 100));
+        R.hd.querySelector('.hdMe').style.left = pct + '%';
+        R.hd.classList.toggle('now', zone && running);
+        R.jump.classList.toggle('now', zone && running);
+        R.jump.classList.toggle('air', !!s.air);
+        if (s.stun && !R.wasStun) buzz([200, 60, 200]);
+        R.wasStun = s.stun;
+      }
+    }
     R.feet.classList.toggle('active', running);
     R.feet.classList.toggle('hidden', s.sub === 'done' || !!s.fin);
     R.shake.classList.toggle('hidden', s.sub === 'done' || !!s.fin);
