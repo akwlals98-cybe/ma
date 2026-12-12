@@ -337,6 +337,19 @@ button{font:inherit;cursor:pointer;border:0;color:inherit}
 .dashBtn:disabled{opacity:.5}
 #gameSeg{display:grid!important;grid-template-columns:repeat(3,1fr);gap:6px}#gameSeg button{writing-mode:horizontal-tb;white-space:nowrap;font-size:clamp(12px,1.6vh,16px);padding:8px 4px}
 @media (max-width:1280px){.dodgeHud{top:58px}}
+
+.swBar{height:12px;margin:6px 8px;border-radius:999px;background:#1e3a8a;overflow:hidden}
+.swBar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#38bdf8,#22d3ee);transition:width .2s}
+.o2Bar{position:relative;height:26px;margin:4px 8px;border-radius:999px;background:#334155;overflow:hidden;display:flex;align-items:center}
+.o2Bar span{position:absolute;left:10px;font-size:13px;font-weight:800;z-index:1}
+.o2Bar i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#22d3ee,#a5f3fc);transition:width .15s}
+.o2Bar.low i{background:#ef4444;animation:jpulse .35s infinite alternate}
+.o2Bar.hidden,.swBar.hidden,.swArms.hidden,.diveBtn.hidden{display:none}
+.diveBtn{margin:10px 8px;flex:1;min-height:160px;font-size:40px;font-weight:900;border:0;border-radius:26px;color:#fff;background:#0369a1;box-shadow:0 8px 0 rgba(0,0,0,.3);touch-action:manipulation}
+.diveBtn.go{background:#22c55e;animation:jpulse .3s infinite alternate}
+.swArms{display:grid;grid-template-columns:1fr 84px 1fr;gap:8px;flex:1;min-height:200px;margin:8px}
+.armBtn{font-size:26px;font-weight:900;border:0;border-radius:22px;color:#fff;background:#0ea5e9;box-shadow:0 7px 0 rgba(0,0,0,.3);touch-action:manipulation}
+.breathBtn{font-size:20px;font-weight:900;border:0;border-radius:22px;color:#0f172a;background:#a5f3fc;box-shadow:0 7px 0 rgba(0,0,0,.3);touch-action:manipulation}
 </style>
 </head>
 <body>
@@ -738,11 +751,73 @@ class SprintSim {
 const HURDLES = [13, 21.5, 30, 38.5, 47, 55.5, 64, 72.5, 81, 89.5]; // 100m 허들처럼 10개
 const HURDLE_AIR = 0.85;
 
+/* ---------- 수영 50m 자유형: 출발 신호에 다이빙 → 왼팔·오른팔 번갈아 젓기 + 숨쉬기 ---------- */
+const SWIM = { LEN: 50, GAIN: 0.5, VMAX: 3.4, DRAG: 0.95, O2_USE: 0.055, BREATH_T: 0.35, LOW_V: 0.9, LIMIT: 75 };
+class SwimSim {
+  constructor(ids, lanes) {
+    this.type = 'swim';
+    this.LEN = SWIM.LEN;
+    this.events = [];
+    this.r = new Map();
+    shuffle(ids.slice()).forEach((id, i) => this.r.set(id, { id, lane: i, pos: 0, vel: 0, fin: 0, rank: 0, dove: false, diveT: 0, fs: false, react: 0, o2: 1, breathT: 0, strokes: 0, bad: 0, breaths: 0 }));
+    this.lanes = Math.max(lanes || 0, this.r.size);
+    this.phase = 'ready'; this.t = 0; this.time = 0; this.finCount = 0;
+    this.setAt = 2.2; this.goAt = this.setAt + 1.3 + Math.random() * 1.6; // "차렷" 뒤 신호는 매번 달라서 미리 못 누름
+    this.events.push({ type: 'swimReady' });
+  }
+  get count() { return 0; }
+  drain() { const e = this.events; this.events = []; return e; }
+  dive(id) {
+    const q = this.r.get(id); if (!q || q.dove) return;
+    if (this.phase === 'ready' || this.phase === 'set') { if (!q.fs) { q.fs = true; this.events.push({ type: 'falseStart', id }); } return; }
+    if (this.phase !== 'race') return;
+    if (q.fs && this.time < 1.5) return; // 부정 출발: 1.5초 늦게 출발
+    q.dove = true; q.diveT = 0; q.react = this.time;
+    const good = q.fs ? 0 : clamp(1 - (this.time - 0.15) / 0.9, 0, 1); // 반응이 빠를수록 멀리 뛰어듦
+    q.vel = 1.6 + good * 1.6; q.pos = 1.5 + good * 2.5; q.good = good;
+    this.events.push({ type: 'dive', id, react: this.time, fs: q.fs });
+  }
+  step(id) { // 올바르게 번갈아 저은 한 번 (판정은 폰에서)
+    const q = this.r.get(id); if (!q || !q.dove || q.fin || q.breathT > 0) return;
+    q.strokes++;
+    q.vel = Math.min(SWIM.VMAX, q.vel + SWIM.GAIN * (q.o2 > 0 ? 1 : 0.35));
+    q.o2 = Math.max(0, q.o2 - SWIM.O2_USE);
+  }
+  bad(id) { const q = this.r.get(id); if (!q || !q.dove || q.fin) return; q.bad++; q.vel *= 0.8; }
+  breath(id) { const q = this.r.get(id); if (!q || !q.dove || q.fin || q.breathT > 0) return; q.breathT = SWIM.BREATH_T; q.o2 = 1; q.breaths++; }
+  update(dt) {
+    this.t += dt;
+    if (this.phase === 'ready') { if (this.t >= this.setAt) { this.phase = 'set'; this.events.push({ type: 'swimSet' }); } return; }
+    if (this.phase === 'set') { if (this.t >= this.goAt) { this.phase = 'race'; this.time = 0; this.events.push({ type: 'go' }); } return; }
+    if (this.phase !== 'race') return;
+    this.time += dt;
+    for (const q of this.r.values()) {
+      if (!q.dove) { if (this.time > (q.fs ? 3.5 : 2.2)) this.dive(q.id); continue; } // 안 누르면 늦게 자동 출발
+      if (q.fin) continue;
+      q.diveT += dt;
+      if (q.breathT > 0) { q.breathT = Math.max(0, q.breathT - dt); q.vel *= Math.exp(-2.5 * dt); }
+      q.vel *= Math.exp(-SWIM.DRAG * dt);
+      if (q.o2 <= 0) q.vel = Math.min(q.vel, SWIM.LOW_V);
+      q.pos += q.vel * dt;
+      if (q.pos >= SWIM.LEN) { q.pos = SWIM.LEN; q.fin = this.time; q.rank = ++this.finCount; this.events.push({ type: 'sfinish', id: q.id, rank: q.rank, time: q.fin }); }
+    }
+    if (this.finCount === this.r.size || this.time > SWIM.LIMIT) { this.phase = 'done'; this.events.push({ type: 'over' }); }
+  }
+  board() { return [...this.r.values()].sort((a, b) => (a.fin && b.fin) ? a.fin - b.fin : a.fin ? -1 : b.fin ? 1 : b.pos - a.pos); }
+  status(id) {
+    const q = this.r.get(id);
+    if (!q) return { g: 'swim', spectator: 1, sub: this.phase };
+    const sub = this.phase === 'ready' || this.phase === 'set' ? this.phase : this.phase === 'race' ? (q.fin ? 'fin' : q.dove ? 'swim' : 'block') : 'done';
+    return { g: 'swim', sub, pos: +q.pos.toFixed(1), len: SWIM.LEN, o2: +q.o2.toFixed(2), fs: q.fs ? 1 : 0, react: q.dove ? +q.react.toFixed(2) : -1, good: q.good, fin: q.fin, rank: q.rank, n: this.r.size, br: q.breathT > 0 ? 1 : 0, t: +this.time.toFixed(2) };
+  }
+}
+
 /* ---------- 100m 대회: 한 번에 전부 / 예선 조 → 결승 ---------- */
 class SprintMeet {
-  constructor(ids, mode, hurdles) {
-    this.type = 'sprint';
-    this.LEN = 100;
+  constructor(ids, mode, hurdles, kind) {
+    this.kind = kind === 'swim' ? 'swim' : 'run';
+    this.type = this.kind === 'swim' ? 'swim' : 'sprint';
+    this.LEN = this.kind === 'swim' ? SWIM.LEN : 100;
     this.hurdles = hurdles ? HURDLES : null;
     this.events = [];
     const n = ids.length;
@@ -762,12 +837,14 @@ class SprintMeet {
     this.stageIdx = 0; // 0..heats-1 예선, heats.length = 결승
     this.brk = 0;
     this.intro = this.mode === 'heats' ? 15 : 0; // 조 편성 발표 시간
-    this.cur = new SprintSim(this.heats[0], this.lanes, !!this.hurdles);
+    this.cur = this.makeSim(this.heats[0]);
   }
+  makeSim(ids) { return this.kind === 'swim' ? new SwimSim(ids, this.lanes) : new SprintSim(ids, this.lanes, !!this.hurdles); }
+  dive(id) { this.cur.dive?.(id); } bad(id) { this.cur.bad?.(id); } breath(id) { this.cur.breath?.(id); }
   skipIntro() { if (this.intro > 0) this.intro = 0.01; }
   get isFinal() { return this.mode === 'all' || this.stageIdx >= this.heats.length; }
-  jump(id) { this.cur.jump(id); }
-  get label() { return this.mode === 'all' ? (this.hurdles ? '100m 허들' : '100m 달리기') : this.isFinal ? '🏆 결승' : `예선 ${this.stageIdx + 1}조`; }
+  jump(id) { this.cur.jump?.(id); }
+  get label() { return this.mode === 'all' ? (this.kind === 'swim' ? '50m 자유형' : this.hurdles ? '100m 허들' : '100m 달리기') : this.isFinal ? '🏆 결승' : `예선 ${this.stageIdx + 1}조`; }
   get r() { return this.cur.r; }
   get phase() { return this.intro > 0 ? 'intro' : this.brk > 0 ? 'break' : this.done ? 'done' : this.cur.phase; }
   get count() { return this.cur.count; }
@@ -784,7 +861,7 @@ class SprintMeet {
         this.brk = 0;
         this.stageIdx++;
         const ids = this.isFinal ? this.finalists : this.heats[this.stageIdx];
-        this.cur = new SprintSim(ids, this.lanes, !!this.hurdles);
+        this.cur = this.makeSim(ids);
         this.events.push({ type: 'heatStart', label: this.label });
       }
       return;
@@ -806,9 +883,9 @@ class SprintMeet {
   status(id) {
     if (this.intro > 0) {
       const h = this.heatOf.get(id);
-      if (h === undefined) return { g: 'sprint', spectator: 1, sub: 'wait', title: '이번 판은 응원만!', note: '' };
+      if (h === undefined) return { g: this.type, spectator: 1, sub: 'wait', title: '이번 판은 응원만!', note: '' };
       const mates = this.heats[h].filter(x => x !== id);
-      return { g: 'sprint', spectator: 1, sub: 'wait', title: `나는 예선 ${h + 1}조 · ${this.heats[h].indexOf(id) + 1}레인! 🏃`, note: `${this.heats.length}개 조 중 ${h + 1}번째로 달려요 · 조별 ${this.qual}등까지 결승!`, mates, intro: Math.ceil(this.intro) };
+      return { g: this.type, spectator: 1, sub: 'wait', title: `나는 예선 ${h + 1}조 · ${this.heats[h].indexOf(id) + 1}레인! 🏃`, note: `${this.heats.length}개 조 중 ${h + 1}번째로 달려요 · 조별 ${this.qual}등까지 결승!`, mates, intro: Math.ceil(this.intro) };
     }
     const inCur = this.cur.r.has(id) && this.brk === 0;
     if (inCur) { const s = this.cur.status(id); s.label = this.label; return s; }
@@ -817,7 +894,7 @@ class SprintMeet {
   }
   status1(id) {
     const h = this.heatOf.get(id);
-    if (h === undefined) return { g: 'sprint', spectator: 1, sub: 'wait', title: '이번 판은 응원만!', note: '다음 판부터 함께 달려요' };
+    if (h === undefined) return { g: this.type, spectator: 1, sub: 'wait', title: '이번 판은 응원만!', note: '다음 판부터 함께 달려요' };
     let title, note;
     const myRes = this.results[h] && this.results[h].find(x => x.id === id);
     const isFin = this.finalists && this.finalists.includes(id);
@@ -825,7 +902,7 @@ class SprintMeet {
     else if (myRes && isFin) { title = '🎉 결승 진출!'; note = `예선 ${h + 1}조 ${myRes.rank}등 (${myRes.fin.toFixed(2)}초) · 결승을 기다려요`; }
     else if (myRes) { title = '예선 탈락 😢'; note = myRes.fin ? `예선 ${h + 1}조 ${myRes.rank}등 (${myRes.fin.toFixed(2)}초) · 결승을 응원해요!` : '결승을 응원해요!'; }
     else { title = '응원해요! 📣'; note = ''; }
-    return { g: 'sprint', spectator: 1, sub: 'wait', title, note };
+    return { g: this.type, spectator: 1, sub: 'wait', title, note };
   }
 }
 
@@ -871,7 +948,7 @@ class TugSim {
     }
     if (this.phase === 'roundEnd') {
       if (this.t > 3.5) {
-        if (this.teams.some(tm => tm.score >= 2) || this.round >= TUG.ROUNDS) {
+        if (this.teams.some(tm => tm.score >= 2) || this.round >= 5) { // 3판 2선승 (무승부 판은 다시 해서 최대 5판)
           this.phase = 'done';
           const [a, b] = this.teams.map(tm => tm.score);
           this.winner = a === b ? -1 : a > b ? 0 : 1;
@@ -1457,7 +1534,7 @@ class BaseballSim {
       let ang = clamp(early / 160 * 38, -40, 40) + (Math.random() - 0.5) * 16;
       let dist;
       if (kind === 'foul') { ang = (Math.random() < 0.5 ? -1 : 1) * (50 + Math.random() * 15); dist = 10 + Math.random() * 14; if (this.strikes < 2) this.strikes++; dur = 1.9; }
-      else if (kind === 'hr') { dist = 46 + Math.random() * 10; dur = 5.2; }
+      else if (kind === 'hr') { dist = 46 + Math.random() * 10; dur = 13.5; } // 베이스 한 바퀴 + 홈 세리머니
       else if (kind === 'double') { dist = 24 + Math.random() * 6; dur = 5.0; }
       else if (kind === 'single') { dist = 13 + Math.random() * 7; dur = 4.2; }
       else if (kind === 'fly') { dist = 22 + Math.random() * 10; dur = 4.0; }
@@ -1563,6 +1640,17 @@ function botThink(sim, bots, dt) {
         if (h > 0 && d < 2.6 && d > 0.6 && q.air <= 0 && p.jh !== h) { p.jh = h; if (Math.random() < 0.82) sim.jump(p.id); } }
     }
     if (sim.type === 'chase') { botChase(sim, p, dt); continue; }
+    if (sim.type === 'swim') { // 봇 수영: 신호에 다이빙(가끔 부정 출발) → 1초에 4~7번 젓기, 숨 모자라면 숨쉬기
+      const q = sim.r && sim.r.get(p.id); if (!q) continue;
+      if (p.swPow === undefined) { p.swPow = 4 + Math.random() * 3; p.react = 0.2 + Math.random() * 0.45; p.o2At = 0.08 + Math.random() * 0.25; }
+      if (sim.phase === 'set' && !q.fs && Math.random() < 0.004) sim.dive(p.id);
+      if (sim.phase === 'race' && !q.dove && sim.time > p.react) sim.dive(p.id);
+      if (sim.phase === 'race' && q.dove && !q.fin && p.bt <= 0) {
+        if (q.o2 < p.o2At) { sim.breath(p.id); p.bt = 0.4; }
+        else { if (Math.random() < 0.04) sim.bad(p.id); else sim.step(p.id); p.bt = 1 / (p.swPow * (0.85 + Math.random() * 0.3)); }
+      }
+      continue;
+    }
     if (sim.type === 'tug') { // 봇: 1초에 5~8번 연타
       if (p.tugPow === undefined) p.tugPow = 4 + Math.random() * 5;
       if (sim.phase === 'pull' && p.bt <= 0) { sim.step(p.id); p.bt = 1 / (p.tugPow * (0.8 + Math.random() * 0.4)); }
@@ -1689,7 +1777,7 @@ class Stage {
     const ground = new T.Mesh(new T.PlaneGeometry(400, 400), new T.MeshStandardMaterial({ color: '#5fae4f', roughness: 1 }));
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
-    s.add(ground);
+    s.add(ground); this.groundMesh = ground;
     this.addScenery();
 
     this.env = new T.Group();
@@ -2155,7 +2243,8 @@ class Stage {
   clearEnv() {
     for (const c of [...this.env.children]) { this.env.remove(c); this.disposeObj(c); }
     for (const id of [...this.avatars.keys()]) if (id.startsWith('ai:')) this.removeAvatar(id);
-    this.trees.visible = true; this.crowd = null; this.board = null; this.tugRope = null;
+    this.trees.visible = true; this.crowd = null; this.board = null; this.tugRope = null; this.swimTex = null; this.hrCel = null;
+    if (this.groundMesh) this.groundMesh.position.y = 0;
     this.ballMeshes = [];
     this.batons = [];
     this.fwq = [];
@@ -2211,6 +2300,72 @@ class Stage {
       this.env.add(bat);
       this.batons.push(bat);
     }
+  }
+
+  // 수영장: 레인마다 물, 레인 로프(빨강·흰 부표), 출발대, 터치판
+  buildSwim(sim) {
+    this.clearEnv();
+    this.mode = 'swim';
+    if (this.groundMesh) this.groundMesh.position.y = -1.6; // 잔디를 수영장 바닥 아래로
+    const T = this.T;
+    const n = Math.max(1, sim.lanes || 6), L = sim.LEN || 50, LW = 2.0;
+    const W = n * LW;
+    this.sLaneZ = i => (i - (n - 1) / 2) * LW;
+    this.sX = pos => -L / 2 + pos;
+    this.sCamX = -L / 2;
+    // 수영장 둘레 데크 (물 자리는 비워 둠) + 파란 타일 바닥과 벽
+    this.box(L + 16, 0.5, 6, '#e2e8f0', 0, -0.22, W / 2 + 3); this.box(L + 16, 0.5, 6, '#e2e8f0', 0, -0.22, -W / 2 - 3);
+    this.box(8, 0.5, W, '#e2e8f0', -L / 2 - 4, -0.22, 0); this.box(8, 0.5, W, '#e2e8f0', L / 2 + 4, -0.22, 0);
+    this.box(L, 0.2, W, '#38bdf8', 0, -1.4, 0);
+    for (let i = 0; i < n; i++) this.box(L, 0.21, 0.25, '#1e3a8a', 0, -1.39, this.sLaneZ(i)); // 바닥 레인 선
+    this.box(L, 1.4, 0.1, '#bae6fd', 0, -0.7, W / 2); this.box(L, 1.4, 0.1, '#bae6fd', 0, -0.7, -W / 2);
+    this.box(0.1, 1.4, W, '#bae6fd', -L / 2, -0.7, 0); this.box(0.1, 1.4, W, '#bae6fd', L / 2, -0.7, 0);
+    // 물 표면: 반투명 + 물결 무늬가 흘러감
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const x = c.getContext('2d'); x.fillStyle = '#38bdf8'; x.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 60; i++) { x.strokeStyle = `rgba(255,255,255,${0.08 + Math.random() * 0.15})`; x.lineWidth = 2 + Math.random() * 3; x.beginPath(); const y0 = Math.random() * 256; x.moveTo(0, y0); x.bezierCurveTo(80, y0 - 12, 170, y0 + 12, 256, y0); x.stroke(); }
+    const tex = new T.CanvasTexture(c); tex.wrapS = tex.wrapT = T.RepeatWrapping; if (tex.repeat) tex.repeat.set(L / 6, W / 6); tex.colorSpace = T.SRGBColorSpace;
+    const water = new T.Mesh(new T.PlaneGeometry(L, W), new T.MeshStandardMaterial({ map: tex, transparent: true, opacity: 0.78, roughness: 0.15, metalness: 0.1 }));
+    water.rotation.x = -Math.PI / 2; water.position.y = -0.1; this.env.add(water); this.swimTex = tex;
+    // 레인 로프
+    const ropeM = [new T.MeshStandardMaterial({ color: '#ef4444' }), new T.MeshStandardMaterial({ color: '#ffffff' }), new T.MeshStandardMaterial({ color: '#2563eb' })];
+    const ball = new T.SphereGeometry(0.09, 8, 6);
+    for (let i = 1; i < n; i++) {
+      const z = (i - n / 2) * LW;
+      const im = new T.InstancedMesh(ball, ropeM[1], Math.ceil(L / 0.5)); let k = 0;
+      const red = new T.InstancedMesh(ball, ropeM[0], Math.ceil(L / 0.5)); let kr = 0;
+      const m4 = new T.Matrix4();
+      for (let px = -L / 2; px < L / 2; px += 0.5) { m4.makeTranslation(px, -0.06, z); const nearEnd = px < -L / 2 + 5 || px > L / 2 - 5; if (nearEnd) red.setMatrixAt(kr++, m4); else im.setMatrixAt(k++, m4); }
+      im.count = k; red.count = kr; this.env.add(im); this.env.add(red);
+    }
+    for (let i = 0; i < n; i++) {
+      const z = this.sLaneZ(i);
+      const blk = this.box(1.0, 0.7, 1.0, '#f8fafc', -L / 2 - 0.6, 0.35, z, { cast: true });          // 출발대
+      this.box(1.02, 0.08, 1.02, '#2563eb', -L / 2 - 0.6, 0.72, z);
+      this.box(0.12, 1.0, LW * 0.9, '#facc15', L / 2 + 0.05, -0.1, z);                                  // 터치판
+      const num = this.textSprite(String(i + 1), { size: 60, scale: 0.55, bg: '#1e3a8a' }); num.position.set(-L / 2 - 0.6, 1.25, z); this.env.add(num);
+    }
+    for (const sd of [-1, 1]) this.box(L + 2, 0.55, 0.3, '#94a3b8', 0, 0.02, sd * (W / 2 + 0.15));
+    const fin = this.textSprite('🏁 터치!', { size: 64, scale: 1.4, bg: '#111827' }); fin.position.set(L / 2 + 1.2, 2.6, -W / 2 - 1); this.env.add(fin);
+    for (const m of [10, 25, 40]) { const t2 = this.textSprite(m + 'm', { size: 48, scale: 0.8, bg: 'rgba(15,23,42,.75)' }); t2.position.set(this.sX(m), 0.5, W / 2 + 1.2); this.env.add(t2); }
+  }
+  // 수영 동작: 엎드려 팔을 번갈아 크게 돌리고, 발은 첨벙첨벙
+  poseSwim(u, tg, dt, lL, lR, aL, aR) {
+    const v = tg.run || 0;
+    u.swP = (u.swP || 0) + dt * (2 + v * 2.4);
+    const p = u.swP;
+    u.inner.rotation.y = 0; aL.rotation.y = 0; aR.rotation.y = 0; lL.rotation.y = 0; lR.rotation.y = 0; lL.rotation.z = 0; lR.rotation.z = 0;
+    if (tg.blk) { // 출발대 위: 몸 숙여 준비
+      u.inner.rotation.x = 0.75; aL.rotation.set(-0.4, 0, 0.1); aR.rotation.set(-0.4, 0, -0.1); lL.rotation.x = -0.5; lR.rotation.x = 0.2; return;
+    }
+    if (tg.dv) { u.inner.rotation.x = 1.25; aL.rotation.set(-3.0, 0, 0.15); aR.rotation.set(-3.0, 0, -0.15); lL.rotation.x = 0.2; lR.rotation.x = 0.2; return; } // 다이빙: 팔을 머리 위로 쭉
+    u.inner.rotation.x = 1.42; // 엎드림
+    u.inner.position.y = 0;
+    aL.rotation.set(-((p % (Math.PI * 2))), 0, 0.25);
+    aR.rotation.set(-(((p + Math.PI) % (Math.PI * 2))), 0, -0.25);
+    lL.rotation.x = Math.sin(p * 4) * 0.35; lR.rotation.x = -Math.sin(p * 4) * 0.35;
+    if (tg.br) u.inner.rotation.z = Math.sin(this.time * 9) * 0.25; // 숨쉬기: 고개 돌리듯 몸을 살짝 비틂
+    else u.inner.rotation.z = 0;
   }
 
   buildSprint(sim) {
@@ -2444,7 +2599,7 @@ class Stage {
         for (let b = m.from + 1; b <= m.to; b++) pts.push(bbBasePos(b));
         this.bbPath.set(m.id, pts);
       }
-      if (e.kind === 'hr') setTimeout(() => this.ceremony('hr', e.batter), 450);
+      if (e.kind === 'hr') { setTimeout(() => this.ceremony('hr', e.batter), 450); this.hrCel = { id: e.batter, t0: now, tHome: 0 }; }
       else if (e.kind === 'K' && e.pitcher) this.ceremony('k', e.pitcher);
       return this.bbPlay ? this.bbPlay.call : 0; // 결과 문구를 보여 줄 시각 (공을 잡거나 떨어지는 순간)
     } else if (e.type === 'run') {
@@ -2813,7 +2968,16 @@ class Stage {
     if (!this.puppet && this.fxOut.length < 12) this.fxOut.push(['\u0002' + kind, 0, 0, 0, '', 1, 1, id]);
     if (!av) return;
     const u = av.userData, p = av.position, T = this.T;
-    u.celebT = kind === 'hr' ? 5 : 3; u.celebK = kind;
+    u.celebT = kind === 'hr' || kind === 'home' ? 5 : 3; u.celebK = kind === 'home' ? 'hr' : kind;
+    if (kind === 'home') { // 홈인 세리머니: 불꽃 + 함성 + 큰 글자
+      for (let i = 0; i < 6; i++) this.fwq.push({ at: this.time + 0.2 + i * 0.4, x: -14 + Math.random() * 28, y: 7 + Math.random() * 4, z: -30 + Math.random() * 6 });
+      for (let i = 0; i < 3; i++) setTimeout(() => this.spawnRing(p.x, p.z, ['#facc15', '#ef4444', '#3b82f6'][i]), i * 220);
+      this.fwBurst(p.x, 2.4, p.z, 24, ['#facc15', '#ffffff', '#f472b6', '#60a5fa'], 5);
+      this.hype = 5;
+      if (!this.puppet) this.spawnText('🏠 홈인! 홈런 축하해!', p.x, 2.7, p.z, { color: '#fde047', scale: 1.5, life: 3.2, vy: 0.5 });
+      if (this.onHomeCel) this.onHomeCel();
+      return;
+    }
     if (kind === 'hr') {
       // 배트 플립
       const flip = u.bat.clone ? u.bat.clone() : null;
@@ -2872,7 +3036,7 @@ class Stage {
       const u = av.userData, t = u.lastTg;
       if (!t) continue;
       a.push([idxOf(id), R(av.position.x), R(av.position.z), Math.round(u.face * 100), R(t.run || 0),
-        (t.hop ? 1 : 0) | (t.bat ? 2 : 0) | (t.catching ? 4 : 0) | (t.out ? 8 : 0) | (u.label.visible ? 16 : 0) | (u.swingT > 0 ? 32 : 0) | (u.throwT > 0 ? 64 : 0) | (t.hide ? 128 : 0) | (u.windT0 && !(u.relT0 && this.time - u.relT0 < PITCH_T) ? 256 : 0) | (t.lefty ? 512 : 0) | (t.fp === 'ch' ? 1024 : 0) | (t.fp === 'cl' ? 2048 : 0) | (t.fp === 'th' ? 4096 : 0) | (t.glove ? 8192 : 0) | (t.fp === 'cr' ? 16384 : 0) | (t.tug ? 32768 : 0) | (t.air ? 65536 : 0) | (t.stun ? 131072 : 0) | (t.jail ? 262144 : 0)]);
+        (t.hop ? 1 : 0) | (t.bat ? 2 : 0) | (t.catching ? 4 : 0) | (t.out ? 8 : 0) | (u.label.visible ? 16 : 0) | (u.swingT > 0 ? 32 : 0) | (u.throwT > 0 ? 64 : 0) | (t.hide ? 128 : 0) | (u.windT0 && !(u.relT0 && this.time - u.relT0 < PITCH_T) ? 256 : 0) | (t.lefty ? 512 : 0) | (t.fp === 'ch' ? 1024 : 0) | (t.fp === 'cl' ? 2048 : 0) | (t.fp === 'th' ? 4096 : 0) | (t.glove ? 8192 : 0) | (t.fp === 'cr' ? 16384 : 0) | (t.tug ? 32768 : 0) | (t.air ? 65536 : 0) | (t.stun ? 131072 : 0) | (t.jail ? 262144 : 0) | (t.swim ? 524288 : 0) | (t.blk ? 1048576 : 0) | (t.dv ? 2097152 : 0) | (t.br ? 4194304 : 0) | (t.cel ? 8388608 : 0)]);
     }
     let b = [];
     if (this.mode === 'dodge') b = this.ballMeshes.map(m => [R(m.position.x), R(m.position.y), R(m.position.z)]);
@@ -2904,6 +3068,7 @@ class Stage {
     else if (m === 'baseball') this.buildBaseball({});
     else if (m === 'tug') this.buildTug({});
     else if (m === 'chase') this.buildChase({});
+    else if (m === 'swim') this.buildSwim({ lanes: n || 6, LEN: 50 });
     else this.buildLobby();
   }
   puppetTargets(targets) {
@@ -2914,7 +3079,7 @@ class Stage {
       const id = 'p' + a[0];
       if (!this.avatars.has(id)) continue;
       const fl = a[5];
-      targets.set(id, { x: a[1] / 10, z: a[2] / 10, y: 0, face: a[3] / 100, run: a[4] / 10, hop: !!(fl & 1), bat: !!(fl & 2), catching: !!(fl & 4), out: !!(fl & 8), label: !!(fl & 16), sw: !!(fl & 32), th: !!(fl & 64), hide: !!(fl & 128), wd: !!(fl & 256), lefty: !!(fl & 512), glove: !!(fl & 8192), fp: fl & 1024 ? 'ch' : fl & 2048 ? 'cl' : fl & 4096 ? 'th' : fl & 16384 ? 'cr' : undefined, tug: !!(fl & 32768), air: !!(fl & 65536), stun: !!(fl & 131072), jail: !!(fl & 262144), y: fl & 65536 ? 0.6 : 0, pw: S.tp || 0.6, k: 9 });
+      targets.set(id, { x: a[1] / 10, z: a[2] / 10, y: 0, face: a[3] / 100, run: a[4] / 10, hop: !!(fl & 1), bat: !!(fl & 2), catching: !!(fl & 4), out: !!(fl & 8), label: !!(fl & 16), sw: !!(fl & 32), th: !!(fl & 64), hide: !!(fl & 128), wd: !!(fl & 256), lefty: !!(fl & 512), glove: !!(fl & 8192), fp: fl & 1024 ? 'ch' : fl & 2048 ? 'cl' : fl & 4096 ? 'th' : fl & 16384 ? 'cr' : undefined, tug: !!(fl & 32768), air: !!(fl & 65536), stun: !!(fl & 131072), jail: !!(fl & 262144), swim: !!(fl & 524288), blk: !!(fl & 1048576), dv: !!(fl & 2097152), br: !!(fl & 4194304), cel: !!(fl & 8388608), y: fl & 65536 ? 0.6 : fl & 1048576 ? 0.72 : fl & 524288 ? -0.22 : fl & 8388608 ? -1.0 : 0, pw: S.tp || 0.6, k: 9 });
     }
     const b = S.b || [];
     const place = (m, v) => { if (!m) return; m.visible = !!v; if (v) m.position.lerp(new this.T.Vector3(v[0] / 10, v[1] / 10, v[2] / 10), 0.5); };
@@ -3025,6 +3190,25 @@ class Stage {
         queues.s.forEach((id, q) => targets.set(id, { x: -L / 2 - 1.3 - q * 0.95, z, face: Math.PI / 2, y: 0, hop: t.finished && t.rank === 1 }));
         queues.e.forEach((id, q) => targets.set(id, { x: L / 2 + 1.3 + q * 0.95, z, face: -Math.PI / 2, y: 0, hop: t.finished && t.rank === 1 }));
       });
+    } else if (this.mode === 'swim' && sim) {
+      const n = Math.max(1, sim.lanes), W = n * 2.0;
+      if (this.swimTex && this.swimTex.offset) this.swimTex.offset.x -= dt * 0.03;
+      const ps = [...sim.r.values()].map(q => q.pos).sort((a, b) => b - a);
+      const lead = ps.length ? ps[Math.min(2, ps.length - 1)] : 0;
+      const goal = clamp(this.sX(lead) + 3, -sim.LEN / 2 + 3, sim.LEN / 2 - 5);
+      this.sCamX += (goal - this.sCamX) * Math.min(1, dt * 1.5);
+      const dist = 9 + W * 0.45;
+      this.setCam(this.sCamX - 4, dist * 0.75, dist * 0.85, this.sCamX + 1, -0.3, 0);
+      const L = sim.LEN;
+      for (const q of sim.r.values()) {
+        const z = this.sLaneZ(q.lane);
+        if (!q.dove) { targets.set(q.id, { x: -L / 2 - 0.85, z, face: Math.PI / 2, run: 0, y: 0.72, label: true, blk: true }); continue; }
+        if (q.fin) { targets.set(q.id, { x: L / 2 - 0.9, z, face: -Math.PI / 2, run: 0, y: -1.0, label: true, hop: q.rank <= 3, swim: false, cel: true }); continue; }
+        const dv = q.diveT < 0.45;
+        const y = dv ? 0.72 - (q.diveT / 0.45) * 0.95 + Math.sin(Math.PI * q.diveT / 0.45) * 0.6 : -0.22;
+        targets.set(q.id, { x: this.sX(q.pos) - 1.6, z, face: Math.PI / 2, run: q.vel, y, label: true, swim: true, dv, br: q.breathT > 0 });
+        if (q.diveT > 0.43 && !q.splashed) { q.splashed = true; this.spawnRing(this.sX(q.pos), z, '#ffffff'); }
+      }
     } else if (this.mode === 'sprint' && sim) {
       const n = Math.max(1, sim.lanes);
       const W = n * 1.4 + 2;
@@ -3049,7 +3233,8 @@ class Stage {
       if (sim.phase === 'aim' || sim.phase === 'countdown') { this.bbView = 'bat'; this.bbFieldAt = 0; }
       if (sim.phase === 'done') this.bbView = 'field';
       const batView = this.bbView !== 'field';
-      if (batView) this.setCam(-0.35, 2.75, 5.6, -0.55, 1.0, -9);
+      if (this.hrCel && this.hrCel.tHome) this.setCam(1.8, 3.0, 8.2, 0, 1.1, -0.6); // 홈 세리머니를 가까이서
+      else if (batView) this.setCam(-0.35, 2.75, 5.6, -0.55, 1.0, -9);
       else {
         // 공을 따라가는 카메라 (수비 동작이 보이게 가까이)
         const bp = this.bbBall && this.bbBall.visible ? this.bbBall.position : null;
@@ -3084,6 +3269,7 @@ class Stage {
           if (fpz && fpz.tx !== undefined) face = Math.atan2(fpz.tx - x, fpz.tz - z);
           else if (ballP) face = Math.atan2(ballP.x - x, ballP.z - z);
         }
+        if (this.hrCel && this.hrCel.tHome && Math.hypot(x, z) < 4) { x = x < 0 ? -5.5 : 5.5; z = 2.5; } // 홈 세리머니 자리 비켜 주기
         const hideC = f.pos === 0 && batView; // 타자 시점에선 포수 자리에 카메라가 있으니 포수는 숨김
         const lefty = f.pos >= 5 && hsh(f.id + sim.inning) % 2 === 1; // 외야수는 왼손잡이도 섞여 있음
         want.set(f.id, { x, z, face, label: !hideC, hide: hideC, spd, glove: true, lefty, fp: fpz ? fpz.p : undefined });
@@ -3100,6 +3286,25 @@ class Stage {
         if (want.has(id)) continue;
         want.set(id, { x: -10 - (k % 6) * 1.0, z: -1.5 - Math.floor(k / 6) * 1.0, face: Math.PI / 2, label: k === 0, spd: 6 }); k++;
       }
+      // 홈런 타자가 홈을 밟으면: 팀 친구들이 홈으로 우르르 달려 나와 축하
+      const HC = this.hrCel;
+      if (HC) {
+        const hp = this.bbP.get(HC.id), pth = this.bbPath.get(HC.id);
+        if (!HC.tHome && hp && (!pth || !pth.length) && Math.hypot(hp.x, hp.z) < 0.9 && this.time > HC.t0 + 2) { HC.tHome = this.time; this.ceremony('home', HC.id); }
+        if (HC.tHome) {
+          const tt = this.time - HC.tHome;
+          if (tt > 5.2 || sim.phase === 'aim') this.hrCel = null;
+          else {
+            want.set(HC.id, { x: 0, z: 0.4, face: 0.25, label: true, spd: 6, hop: true });
+            const mates = bt.order.filter(id => id !== HC.id);
+            mates.forEach((id, i) => {
+              const a = Math.PI * (0.05 + 0.9 * (i / Math.max(1, mates.length - 1))) + Math.PI, rr = 2.2 + (i % 2) * 0.9; // 타자를 둘러싸고(카메라 쪽은 비워 둠)
+              const x = Math.cos(a) * rr, z = 0.4 + Math.sin(a) * rr;
+              want.set(id, { x, z, face: Math.atan2(-x, 0.4 - z), label: false, spd: 8.5, hop: tt > 1.2 });
+            });
+          }
+        }
+      }
       for (const [id, w] of want) {
         let cur = this.bbP.get(id);
         if (id === this.bbHoldId && this.time < this.bbHoldUntil && cur) { targets.set(id, { x: cur.x, z: cur.z, y: 0, face: -Math.PI / 2, run: 0, label: false, bat: true }); continue; }
@@ -3108,13 +3313,13 @@ class Stage {
         // 주루 경로가 있으면 루를 차례로 밟으며 이동
         const path = this.bbPath.get(id);
         let tx = w.x, tz = w.z, spd = w.spd;
-        if (path && path.length) { [tx, tz] = path[0]; spd = 7.5; }
+        if (path && path.length) { [tx, tz] = path[0]; spd = this.hrCel && this.hrCel.id === id ? 6.3 : 7.5; } // 홈런 타자는 여유 있게 베이스 한 바퀴
         const dx = tx - cur.x, dz = tz - cur.z, dd = Math.hypot(dx, dz);
         const step = spd * dt;
         let moving = false;
         if (dd > 0.05) { const m = Math.min(dd, step); cur.x += dx / dd * m; cur.z += dz / dd * m; moving = dd > 0.25; }
         else if (path && path.length) path.shift();
-        targets.set(id, { x: cur.x, z: cur.z, y: 0, face: moving && w.fp !== 'ch' ? Math.atan2(dx, dz) : w.face, run: moving ? spd : 0, label: w.label || moving, bat: w.bat && !moving, hide: !!w.hide && !moving, glove: w.glove, lefty: w.lefty, fp: w.fp });
+        targets.set(id, { x: cur.x, z: cur.z, y: 0, face: moving && w.fp !== 'ch' ? Math.atan2(dx, dz) : w.face, run: moving ? spd : 0, label: w.label || moving, bat: w.bat && !moving, hide: !!w.hide && !moving, glove: w.glove, lefty: w.lefty, fp: w.fp, hop: !!w.hop && !moving });
       }
       this.bbSnap = false;
       // 공 애니메이션
@@ -3267,6 +3472,8 @@ class Stage {
       else if (onMound) this.posePitcher(u, dt, lL, lR, aL, aR);
       else if (this.mode === 'baseball' && tg.glove) this.poseFielder(u, tg, run, dt, lL, lR, aL, aR);
       else if (this.mode === 'tug' && tg.tug) this.poseTug(u, tg, lL, lR, aL, aR);
+      else if (this.mode === 'swim' && (tg.swim || tg.blk)) this.poseSwim(u, tg, dt, lL, lR, aL, aR);
+      else if (this.mode === 'swim' && tg.cel) { u.inner.rotation.set(0, 0, 0); aL.rotation.set(-2.9, 0, 0.3); aR.rotation.set(-2.9, 0, -0.3); }
       else if (tg.jail) { aL.rotation.set(-2.6, 0, 0.5); aR.rotation.set(-2.6, 0, -0.5); u.inner.position.y = Math.abs(Math.sin(this.time * 4 + (u.seed || 0))) * 0.08; } // 감옥: 손 들고 구해줘~
       else if (tg.air) { u.inner.rotation.x = 0.35; lL.rotation.x = -1.3; lR.rotation.x = 0.9; aL.rotation.set(-2.2, 0, 0.3); aR.rotation.set(0.6, 0, -0.3); } // 허들 넘는 자세
       else if (tg.stun) { u.inner.rotation.x = 0.7; aL.rotation.set(-1.6, 0, 0.4); aR.rotation.set(-1.6, 0, -0.4); } // 걸려서 휘청
@@ -3464,7 +3671,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1212-1808';
+const BUILD = '1213-0026';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -3633,7 +3840,7 @@ window.addEventListener('error', e => showErr('오류: ' + (e.message || e.error
 window.addEventListener('unhandledrejection', e => showErr('오류: ' + (e.reason && e.reason.message || e.reason)));
 function nullStage() {
   const noop = () => { };
-  return { syncAvatars: noop, buildChase: noop, buildTug: noop, resetRunners: noop, buildLobby: noop, buildRelay: noop, buildDodge: noop, buildSprint: noop, buildBaseball: noop, bbEvent: noop, snapshot: () => ({ a: [], b: [], fx: [] }), roster: () => [], spawnText: noop, spawnRing: noop, avatarPos: () => null, update: noop, laneZ: () => 0 };
+  return { syncAvatars: noop, buildSwim: noop, buildChase: noop, buildTug: noop, resetRunners: noop, buildLobby: noop, buildRelay: noop, buildDodge: noop, buildSprint: noop, buildBaseball: noop, bbEvent: noop, snapshot: () => ({ a: [], b: [], fx: [] }), roster: () => [], spawnText: noop, spawnRing: noop, avatarPos: () => null, update: noop, laneZ: () => 0 };
 }
 
 /* ---------- 배경음악 (교실 화면, 선생님 컴퓨터에만 저장) ---------- */
@@ -3822,7 +4029,7 @@ async function startHost() {
         <div id="plist" class="plist"><div class="empty">폰 카메라로 QR을 찍으면 여기에 이름이 나타나요</div></div>
         <p class="hint" id="plHint">이름을 누르면 그 학생을 내보낼 수 있어요</p>
         <div class="controls">
-          <div class="seg" id="gameSeg"><button data-g="relay" class="on">🏃 이어달리기</button><button data-g="sprint">⏱️ 100m 달리기</button><button data-g="dodge">🏐 피구</button><button data-g="baseball">⚾ 야구</button><button data-g="tug">🪢 줄다리기</button><button data-g="chase">🚓 경찰과 도둑</button></div>
+          <div class="seg" id="gameSeg"><button data-g="relay" class="on">🏃 이어달리기</button><button data-g="sprint">⏱️ 100m 달리기</button><button data-g="dodge">🏐 피구</button><button data-g="baseball">⚾ 야구</button><button data-g="tug">🪢 줄다리기</button><button data-g="chase">🚓 경찰과 도둑</button><button data-g="swim">🏊 수영</button></div>
           <div class="seg" id="teamSeg"><span>팀 수</span><button data-n="2">2</button><button data-n="3">3</button><button data-n="4" class="on">4</button></div>
           <div class="seg" id="tmSeg"><span>팀 구성</span><button data-t="auto" class="on">🎲 자동(랜덤)</button><button data-t="hand">✋ 선생님이 직접</button></div>
           <div class="seg" id="skSeg"><span>종목</span><button data-k="flat" class="on">🏃 100m</button><button data-k="hurdle">🚧 허들</button></div>
@@ -3869,6 +4076,7 @@ async function startHost() {
     const THREE = await import(THREE_URL);
     stage = new Stage(THREE, $('#stage'));
     stage.onBoom = () => sfx.boom();
+    stage.onHomeCel = () => { sfx.fanfare(); crowd.play('hr'); bgm.duck(6000); };
   } catch (e) {
     // 3D가 안 되는 컴퓨터여도 접속·경기 진행은 되도록 (점수판만 표시)
     showErr('3D 화면을 켤 수 없어요 (' + (e && e.message || e) + '). 점수판으로만 진행돼요.');
@@ -3890,6 +4098,7 @@ async function startHost() {
     relay: '왕복 이어달리기! 내 차례가 되면 폰이 진동해요. <b>왼발·오른발 버튼을 양손으로 빠르게</b> 두드리거나 <b>폰을 꼭 쥐고 제자리 뛰기</b>를 하면 빨리 달려요. 차례가 아닌 친구는 <b>응원</b>하면 우리 팀이 조금 빨라져요!',
     baseball: '두 팀 미니 야구 3이닝! <b>투수</b>는 폰에서 구종·코스를 고르고 힘 게이지로 던져요. <b>타자</b>는 공이 들어오는 순간 스윙! 볼이면 참아도 돼요. 수비와 주루는 자동이에요. 투수 교체는 경기 중 왼쪽 아래 메뉴에서.',
     sprint: '모두 함께 100m 달리기! 출발 신호가 나면 <b>왼발·오른발 버튼을 양손으로 빠르게</b> 두드리거나 <b>폰을 꼭 쥐고 제자리 뛰기</b>! 결승선을 통과하는 순간 <b>내 기록(초)</b>이 찍혀요.',
+    swim: '50m 자유형! “준비… 차렷…” 뒤 <b>삑!</b> 소리가 나면 <b>🏊 다이빙</b>을 눌러 출발 (빨리 누를수록 멀리 뛰어들어요, 미리 누르면 부정 출발!). 그다음 <b>왼팔 · 오른팔을 번갈아</b> 눌러 헤엄쳐요. 같은 팔을 두 번 누르면 첨벙! 느려져요. <b>🫧 산소</b>가 떨어지면 <b>숨쉬기</b>를 눌러야 해요!',
     hurdle: '100m 허들! 달리기 버튼을 연타하다가 허들 앞에서 <b>⤴ 점프</b>를 눌러 넘어요. 폰에 <b>다음 허들까지 남은 거리</b>가 나와요. 허들에 걸리면 넘어져서 느려져요! (예선 → 결승도 가능)',
     chase: '경찰과 도둑! 👮 <b>경찰</b>은 3초 뒤 출발해서 도둑을 터치해 감옥에 가두고, 🦹 <b>도둑</b>은 도망다니다가 <b>감옥 문(노란 선)</b>에 닿아 친구를 구해요. 조이스틱으로 움직이고 <b>💨 대시</b>로 순간 가속! 2분 안에 도둑을 모두 잡으면 경찰 승, 한 명이라도 남으면 도둑 승! 도둑이 조금 더 빠르니 경찰은 힘을 합쳐 몰아요. (직접 팀 짜기: 빨강 = 경찰, 파랑 = 도둑)',
     tug: '두 팀 줄다리기 3판 2선승! 출발 신호가 나면 <b>당겨! 버튼을 마구 연타</b>! 화면에 <b>“영차!”</b>가 뜰 때 누르면 힘이 <b>2배</b>예요. 줄 가운데 빨간 깃발이 우리 팀 선을 넘으면 승리! 인원이 달라도 1인당 힘으로 계산해서 공평해요.',
@@ -3902,7 +4111,7 @@ async function startHost() {
     if (sim?.type === 'tug') { const t = sim.pTeam.get(id); if (t !== undefined) return TEAM_COLORS[t]; }
     if (sim?.type === 'chase') { const t = sim.pTeam.get(id); if (t !== undefined) return CHASE_COLORS[t]; }
     if (sim?.type === 'baseball') { const t = sim.pTeam.get(id); if (t !== undefined) return TEAM_COLORS[t]; }
-    if (!sim && teamHand && mode !== 'sprint' && handTeams.has(id)) return TEAM_COLORS[handTeams.get(id)];
+    if (!sim && teamHand && mode !== 'sprint' && mode !== 'swim' && handTeams.has(id)) return TEAM_COLORS[handTeams.get(id)];
     return null;
   };
   // 목록 칩 색: 팀 경기면 팀 색, 아니면 학생이 고른 유니폼 색
@@ -3915,7 +4124,7 @@ async function startHost() {
     const list = $('#plist');
     list.innerHTML = '';
     if (!players.size) list.append(h('div', { class: 'empty', text: '폰 카메라로 QR을 찍으면 여기에 이름이 나타나요' }));
-    const hand = teamHand && mode !== 'sprint';
+    const hand = teamHand && mode !== 'sprint' && mode !== 'swim';
     if (hand) fillHandTeams();
     for (const p of players.values()) {
       const chip = h('button', { class: 'chip' + (p.bot || p.connected ? '' : ' off') + (hand ? ' teamchip' : ''), title: hand ? '눌러서 팀 바꾸기' : '눌러서 내보내기' });
@@ -3964,8 +4173,8 @@ async function startHost() {
     mode = m;
     for (const b of $('#gameSeg').querySelectorAll('button')) b.classList.toggle('on', b.dataset.g === m);
     $('#teamSeg').style.display = m === 'relay' ? '' : 'none';
-    $('#tmSeg').style.display = m === 'sprint' ? 'none' : '';
-    $('#spSeg').style.display = m === 'sprint' ? '' : 'none';
+    $('#tmSeg').style.display = m === 'sprint' || m === 'swim' ? 'none' : '';
+    $('#spSeg').style.display = m === 'sprint' || m === 'swim' ? '' : 'none';
     $('#skSeg').style.display = m === 'sprint' ? '' : 'none';
     if (players.size) refreshLobby();
     $('#rules').innerHTML = RULES[m];
@@ -4116,6 +4325,9 @@ async function startHost() {
     if (d('ch')) onData('fb', { ...base, t: 'cheer' });
     if (d('th')) onData('fb', { ...base, t: 'throw', p: v.tp });
     if (d('ca')) onData('fb', { ...base, t: 'catch' });
+    if (d('bd')) onData('fb', { ...base, t: 'bad' });
+    if (d('br')) onData('fb', { ...base, t: 'breath' });
+    if (d('dv')) onData('fb', { ...base, t: 'dive' });
     if (v.pg !== prev.pg) onData('fb', { ...base, t: 'ping' });
     if (v.ev && v.ev.d && (!prev.ev || prev.ev.q !== v.ev.q)) onData('fb', { ...v.ev.d, c: uid }); // 투구·스윙 같은 한 번짜리 신호
   }
@@ -4182,10 +4394,13 @@ async function startHost() {
     switch (d.t) {
       case 'in': if (sim?.type === 'dodge' || sim?.type === 'chase') sim.input(p.id, d.x, d.y); break;
       case 'jump': if (sim?.type === 'sprint') sim.jump(p.id); break;
+      case 'dive': if (sim?.type === 'swim') sim.dive(p.id); break;
+      case 'bad': if (sim?.type === 'swim') sim.bad(p.id); break;
+      case 'breath': if (sim?.type === 'swim') sim.breath(p.id); break;
       case 'dash': if (sim?.type === 'chase') sim.dash(p.id); break;
       case 'step': {
         const n = Math.max(0, Math.min(3, d.n | 0 || 1));
-        if (sim?.type === 'relay' || sim?.type === 'sprint' || sim?.type === 'tug') for (let i = 0; i < n; i++) sim.step(p.id);
+        if (sim?.type === 'relay' || sim?.type === 'sprint' || sim?.type === 'tug' || sim?.type === 'swim') for (let i = 0; i < n; i++) sim.step(p.id);
         break;
       }
       case 'cheer':
@@ -4241,7 +4456,7 @@ async function startHost() {
   function envParam() {
     if (!sim) return 0;
     if (sim.type === 'relay') return sim.teams.length;
-    if (sim.type === 'sprint') return sim.lanes;
+    if (sim.type === 'sprint' || sim.type === 'swim') return sim.lanes;
     if (sim.type === 'dodge') return sim.balls.length;
     return 0;
   }
@@ -4274,11 +4489,11 @@ async function startHost() {
     const ids = [...players.values()].filter(p => p.bot || p.connected).map(p => p.id);
     if (ids.length < 2) { alert('2명 이상 들어와야 시작할 수 있어요.\n(혼자 미리 보려면 "테스트 봇"을 추가해 보세요)'); return; }
     document.querySelector('.bbSwap')?.remove();
-    const assign = teamHand ? (fillHandTeams(), handTeams) : null;
-    sim = m === 'relay' ? new RelaySim(ids, teamCount, assign) : m === 'sprint' ? new SprintMeet(ids, sprintMode, sprintKind === 'hurdle') : m === 'chase' ? new ChaseSim(ids, assign) : m === 'baseball' ? new BaseballSim(ids, 3, assign) : m === 'tug' ? new TugSim(ids, assign) : new DodgeSim(ids, assign);
+    const assign = teamHand && m !== 'swim' ? (fillHandTeams(), handTeams) : null;
+    sim = m === 'relay' ? new RelaySim(ids, teamCount, assign) : m === 'sprint' ? new SprintMeet(ids, sprintMode, sprintKind === 'hurdle') : m === 'swim' ? new SprintMeet(ids, sprintMode, false, 'swim') : m === 'chase' ? new ChaseSim(ids, assign) : m === 'baseball' ? new BaseballSim(ids, 3, assign) : m === 'tug' ? new TugSim(ids, assign) : new DodgeSim(ids, assign);
     if (m === 'sprint' && sprintMode === 'heats' && sim.mode !== 'heats') alert('예선은 6명 이상일 때 할 수 있어요. 이번엔 다 같이 뛰어요!');
     overShown = false;
-    if (m === 'relay') stage.buildRelay(sim); else if (m === 'sprint') stage.buildSprint(sim); else if (m === 'baseball') stage.buildBaseball(sim); else if (m === 'tug') stage.buildTug(sim); else if (m === 'chase') stage.buildChase(sim); else stage.buildDodge(sim);
+    if (m === 'relay') stage.buildRelay(sim); else if (m === 'sprint') stage.buildSprint(sim); else if (m === 'baseball') stage.buildBaseball(sim); else if (m === 'tug') stage.buildTug(sim); else if (m === 'chase') stage.buildChase(sim); else if (m === 'swim') stage.buildSwim(sim); else stage.buildDodge(sim);
     stage.syncAvatars(players, teamColorOf);
     $('#lobbyPanel').classList.add('hidden');
     $('#result').classList.add('hidden');
@@ -4342,7 +4557,7 @@ async function startHost() {
       hud.append(box, who, pinfo);
       document.getElementById('host').append(sw);
       hudEls = { t0: t0.lastChild, t1: t1.lastChild, inn, cnt, bases: [...bases.children], who, pinfo, sels, sw, key: '' };
-    } else if (sim.type === 'sprint') {
+    } else if (sim.type === 'sprint' || sim.type === 'swim') {
       hud.className = 'sprintHud';
       const clock = h('div', { class: 'clock' }, h('small', { text: '⏱️ ' + (sim.label || '100m') }), h('b', { text: '0.00' }));
       const board = h('div', { class: 'board' });
@@ -4403,9 +4618,9 @@ async function startHost() {
       hudEls.tm.textContent = sim.phase === 'done' ? '경기 끝' : `${Math.floor(tl / 60)}:${String(tl % 60).padStart(2, '0')}`;
     } else if (sim.type === 'tug') {
       hudEls.a.textContent = sim.teams[0].score; hudEls.b.textContent = sim.teams[1].score;
-      hudEls.tm.textContent = sim.phase === 'pull' ? `${sim.round}판 · ${Math.max(0, Math.ceil(sim.timeLeft))}초` : sim.phase === 'done' ? '경기 끝' : `${sim.round}판`;
+      hudEls.tm.textContent = sim.phase === 'pull' ? `${sim.round}판 · ${Math.max(0, Math.ceil(sim.timeLeft))}초` : sim.phase === 'done' ? '경기 끝' : `3판 2선승 · ${sim.round}판`;
       hudEls.mark.style.left = (50 + (sim.x / TUG.WIN) * 50).toFixed(1) + '%';
-    } else if (sim.type === 'sprint') {
+    } else if (sim.type === 'sprint' || sim.type === 'swim') {
       hudEls.clock.textContent = sim.time.toFixed(2);
       if (hudEls.lab) hudEls.lab.textContent = '⏱️ ' + (sim.label || '100m');
       // 순위표 (상위 10명): 들어온 사람은 기록, 달리는 사람은 거리
@@ -4436,7 +4651,7 @@ async function startHost() {
     else if (bbMsgT > 0) center.textContent = bbMsg;
     else if (sim.phase === 'break') center.textContent = '';
     else center.textContent = '';
-    center.classList.toggle('small', (sim.type === 'baseball' || sim.type === 'sprint' || sim.type === 'tug' || sim.type === 'chase') && (goFlash > 0 || bbMsgT > 0));
+    center.classList.toggle('small', (sim.type === 'baseball' || sim.type === 'sprint' || sim.type === 'swim' || sim.type === 'tug' || sim.type === 'chase') && (goFlash > 0 || bbMsgT > 0));
   }
 
   function handleEvents(evs) {
@@ -4533,6 +4748,10 @@ async function startHost() {
         case 'tag': { sfx.tone(300, 0.2, 'sawtooth', 0.09); const pp = players.get(e.thief); bbMsg = `🚨 ${pp ? pp.name : '도둑'} 체포!`; bbMsgT = 1.4; const pos = stage.avatarPos?.(e.thief); if (pos) stage.spawnRing?.(pos.x, pos.z, '#1d4ed8'); break; }
         case 'rescue': { sfx.tone(660, 0.12, 'triangle', 0.1); sfx.tone(880, 0.16, 'triangle', 0.1, 0.12); const a = players.get(e.by), b = players.get(e.freed); bbMsg = `🔓 ${a ? a.name : ''} → ${b ? b.name : ''} 구출!`; bbMsgT = 1.6; break; }
         case 'hurdleHit': sfx.tone(140, 0.15, 'square', 0.06); break;
+        case 'swimReady': bbMsg = '준비…'; bbMsgT = 2.2; sfx.umpire('준비', false); break;
+        case 'swimSet': bbMsg = '차렷!'; bbMsgT = 3.5; sfx.umpire('차렷', false); break;
+        case 'falseStart': { const pp = players.get(e.id); bbMsg = `⚠️ ${pp ? pp.name : ''} 부정 출발!`; bbMsgT = 1.5; sfx.tone(200, 0.3, 'sawtooth', 0.08); break; }
+        case 'dive': sfx.tone(260, 0.08, 'sine', 0.06); break;
         case 'roundStart': bbMsg = `${e.round}판 준비!`; bbMsgT = 1.5; break;
         case 'heatDone': {
           sfx.whistle();
@@ -4574,8 +4793,8 @@ async function startHost() {
           card.append(h('div', { class: 'rrow', style: `--c:${TEAM_COLORS[sim.pTeam.get(x.id)]}` }, h('b', { text: '⚾' }), h('span', { text: p ? p.name : '?' }), h('small', { text: bits })));
         }
       }
-    } else if (sim.type === 'sprint') {
-      card.append(h('h2', { text: (sim.mode === 'heats' ? '🏆 ' : '⏱️ ') + (sim.hurdles ? '100m 허들' : '100m') + (sim.mode === 'heats' ? ' 결승 기록' : ' 기록') }));
+    } else if (sim.type === 'sprint' || sim.type === 'swim') {
+      card.append(h('h2', { text: (sim.mode === 'heats' ? '🏆 ' : sim.type === 'swim' ? '🏊 ' : '⏱️ ') + (sim.type === 'swim' ? '50m 자유형' : sim.hurdles ? '100m 허들' : '100m') + (sim.mode === 'heats' ? ' 결승 기록' : ' 기록') }));
       const b = sim.board();
       const list = h('div', { class: 'rlist' });
       b.forEach((q, i) => {
@@ -4644,7 +4863,7 @@ async function startHost() {
       handleEvents(sim.drain());
     }
     if (paused) bgm.duck(400);
-    if (sim?.type === 'sprint' && sim.phase === 'intro') showIntro();
+    if ((sim?.type === 'sprint' || sim?.type === 'swim') && sim.phase === 'intro') showIntro();
     stage.update(paused ? 0 : dt, sim, players);
     updateHud();
     pushStatuses(now);
@@ -4760,12 +4979,15 @@ function startController(code) {
         send(o) {
           switch (o.t) {
             case 'hello':
-              hi++; ctr.sp = ctr.ch = ctr.th = ctr.ca = 0;
+              hi++; ctr.sp = ctr.ch = ctr.th = ctr.ca = ctr.bd = ctr.br = ctr.dv = 0;
               quiet(F.set(me, { n: name, hi, ss: sess + hi, on: true, x: 0, y: 0, pg: Date.now(), sp: 0, ch: 0, th: 0, ca: 0, lk: look })
                 .then(() => F.onDisconnect(F.ref(F.db, `${base}/p/${uid}/on`)).set(false)));
               break;
             case 'in': quiet(F.update(me, { x: o.x, y: o.y })); break;
             case 'step': ctr.sp += o.n || 1; quiet(F.update(me, { sp: ctr.sp })); break;
+            case 'bad': ctr.bd = (ctr.bd || 0) + 1; quiet(F.update(me, { bd: ctr.bd })); break;
+            case 'breath': ctr.br = (ctr.br || 0) + 1; quiet(F.update(me, { br: ctr.br })); break;
+            case 'dive': ctr.dv = (ctr.dv || 0) + 1; quiet(F.update(me, { dv: ctr.dv })); break;
             case 'cheer': ctr.ch++; quiet(F.update(me, { ch: ctr.ch })); break;
             case 'throw': ctr.th++; quiet(F.update(me, { th: ctr.th, tp: o.p ?? 0.7 })); break;
             case 'catch': ctr.ca++; quiet(F.update(me, { ca: ctr.ca })); break;
@@ -4932,7 +5154,7 @@ function startController(code) {
     if (s.g !== curG) { curG = s.g; window.__curG = curG; build(s.g); }
     pv.show(s.g !== 'lobby' && !!s.g);
     root.style.setProperty('--tc', s.tc || '#6366f1');
-    const fn = { lobby: updLobby, relay: updRelay, sprint: updSprint, dodge: updDodge, baseball: updBaseball, tug: updTug, chase: updChase }[s.g];
+    const fn = { lobby: updLobby, relay: updRelay, sprint: updSprint, dodge: updDodge, baseball: updBaseball, tug: updTug, chase: updChase, swim: updSwim }[s.g];
     fn && fn(s);
     last = s;
   }
@@ -4947,6 +5169,7 @@ function startController(code) {
     else if (g === 'dodge') buildDodge();
     else if (g === 'tug') buildTug();
     else if (g === 'chase') buildChase();
+    else if (g === 'swim') buildSwim();
   }
   /* 로비: 내 캐릭터 꾸미기 */
   let L = null, lookTimer = null, autoNum = 0;
@@ -5009,6 +5232,67 @@ function startController(code) {
   function updLobby(s) {
     const n = $('#myName', view); if (n) n.textContent = s.name;
     if (s.num && s.num !== autoNum) { autoNum = s.num; drawLook(); }
+  }
+
+  /* 수영 */
+  let SW = null;
+  function buildSwim() {
+    SW = { lastArm: -1 };
+    SW.tag = h('div', { class: 'teamTag', text: '🏊 50m 자유형' });
+    SW.clock = h('div', { class: 'sClock', text: '0.00' });
+    SW.title = h('h1', { class: 'stTitle' });
+    SW.sub = h('p', { class: 'stSub' });
+    SW.bar = h('div', { class: 'swBar' }, h('i'));
+    SW.o2 = h('div', { class: 'o2Bar' }, h('span', { text: '🫧 산소' }), h('i'));
+    SW.dive = onTap(h('button', { class: 'diveBtn', text: '🏊 다이빙!' }), () => {
+      if (!last || last.g !== 'swim') return;
+      send({ t: 'dive' }); buzz(30); popAnim(SW.dive);
+    });
+    const arm = side => () => {
+      if (!last || last.sub !== 'swim') return;
+      const btn = side ? SW.r : SW.l;
+      popAnim(btn);
+      if (SW.lastArm === side) { send({ t: 'bad' }); buzz([60, 40, 60]); SW.warnT = performance.now(); SW.sub.textContent = '💦 첨벙! 왼팔·오른팔을 번갈아 저어요'; }
+      else step();
+      SW.lastArm = side;
+    };
+    SW.l = onTap(h('button', { class: 'armBtn', text: '🫲 왼팔' }), arm(0));
+    SW.r = onTap(h('button', { class: 'armBtn', text: '오른팔 🫱' }), arm(1));
+    SW.br = onTap(h('button', { class: 'breathBtn', text: '🫧 숨' }), () => {
+      if (!last || last.sub !== 'swim') return;
+      send({ t: 'breath' }); buzz(20); popAnim(SW.br);
+    });
+    SW.arms = h('div', { class: 'swArms' }, SW.l, SW.br, SW.r);
+    view.append(SW.tag, SW.clock, SW.title, SW.sub, SW.bar, SW.o2, SW.dive, SW.arms);
+  }
+  function updSwim(s) {
+    if (!SW) return;
+    if (s.spectator) {
+      SW.title.textContent = s.title || '친구들을 응원해요! 📣'; SW.sub.textContent = s.note || '';
+      SW.dive.classList.add('hidden'); SW.arms.classList.add('hidden'); SW.o2.classList.add('hidden'); SW.bar.classList.add('hidden'); return;
+    }
+    SW.bar.classList.remove('hidden'); SW.o2.classList.remove('hidden');
+    SW.tag.textContent = '🏊 ' + (s.label && s.label !== '50m 자유형' ? s.label + ' · ' : '') + '50m 자유형';
+    const onBlock = s.sub === 'ready' || s.sub === 'set' || s.sub === 'block';
+    SW.dive.classList.toggle('hidden', !onBlock);
+    SW.arms.classList.toggle('hidden', onBlock);
+    SW.dive.classList.toggle('go', s.sub === 'block');
+    if (s.sub === 'ready') { SW.title.textContent = '준비… 🏊'; SW.sub.textContent = '삑! 소리가 나면 바로 다이빙! 미리 누르면 부정 출발'; }
+    else if (s.sub === 'set') { SW.title.textContent = s.fs ? '⚠️ 부정 출발!' : '차렷…'; SW.sub.textContent = s.fs ? '출발이 1.5초 늦어져요' : '손가락을 다이빙 버튼 위에!'; }
+    else if (s.sub === 'block') { SW.title.textContent = s.fs ? '⚠️ 부정 출발 벌칙 중…' : '삑! 지금 다이빙!!'; SW.sub.textContent = ''; }
+    else if (s.sub === 'swim') {
+      if (!SW.react && s.react >= 0) { SW.react = 1; SW.title.textContent = s.fs ? '늦게 출발했어요! 힘내!' : s.good > 0.7 ? `⚡ 번개 출발! ${s.react.toFixed(2)}초` : `출발 반응 ${s.react.toFixed(2)}초`; }
+      if (performance.now() - (SW.warnT || 0) > 900) SW.sub.textContent = s.o2 <= 0 ? '😵 숨이 차요! 🫧 숨 버튼!' : s.o2 < 0.3 ? '🫧 산소가 부족해요 — 숨 쉬기!' : s.br ? '🫧 후~ 숨 쉬는 중' : '왼팔 → 오른팔 번갈아 쭉쭉!';
+    } else if (s.sub === 'fin') { SW.title.textContent = `🏁 터치! ${s.fin.toFixed(2)}초`; SW.sub.textContent = '친구들을 기다려요'; SW.arms.classList.add('hidden'); }
+    else if (s.sub === 'done') { SW.title.textContent = s.fin ? `${s.n}명 중 ${s.rank}등! ${s.fin.toFixed(2)}초` : '경기 끝'; SW.arms.classList.add('hidden'); }
+    if (s.sub === 'ready') SW.react = 0;
+    SW.clock.textContent = (s.fin || s.t || 0).toFixed(2);
+    SW.bar.firstChild.style.width = Math.min(100, (s.pos / (s.len || 50)) * 100) + '%';
+    const o2 = Math.max(0, Math.min(1, s.o2 ?? 1));
+    SW.o2.lastChild.style.width = (o2 * 100) + '%';
+    SW.o2.classList.toggle('low', o2 < 0.3);
+    if (s.sub === 'block' && last?.sub !== 'block') buzz([80, 40, 80]);
+    view.classList.toggle('go', s.sub === 'swim');
   }
 
   /* 경찰과 도둑 */
