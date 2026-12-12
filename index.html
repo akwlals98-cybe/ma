@@ -2363,8 +2363,9 @@ class Stage {
     if (tg.dv) { u.inner.rotation.x = 1.25; aL.rotation.set(-3.0, 0, 0.15); aR.rotation.set(-3.0, 0, -0.15); lL.rotation.x = 0.2; lR.rotation.x = 0.2; return; } // 다이빙: 팔을 머리 위로 쭉
     u.inner.rotation.x = 1.42; // 엎드림
     u.inner.position.y = 0;
-    aL.rotation.set(-((p % (Math.PI * 2))), 0, 0.25);
-    aR.rotation.set(-(((p + Math.PI) % (Math.PI * 2))), 0, -0.25);
+    // 자유형: 팔이 머리 앞으로 뻗었다가 → 물속으로 당겨 → 엉덩이 쪽 → 물 위로 넘어와 다시 앞으로
+    aL.rotation.set(p % (Math.PI * 2), 0, 0.25);
+    aR.rotation.set((p + Math.PI) % (Math.PI * 2), 0, -0.25);
     lL.rotation.x = Math.sin(p * 4) * 0.35; lR.rotation.x = -Math.sin(p * 4) * 0.35;
     if (tg.br) u.inner.rotation.z = Math.sin(this.time * 9) * 0.25; // 숨쉬기: 고개 돌리듯 몸을 살짝 비틂
     else u.inner.rotation.z = 0;
@@ -3060,12 +3061,12 @@ class Stage {
     for (const id of [...this.avatars.keys()]) if (!keep.has(id)) this.removeAvatar(id);
   }
   // 폰: 받은 장면 종류가 바뀌면 경기장 다시 만들기
-  setPuppetMode(m, n) {
-    if (this.mode === m && this.pupN === n) return;
-    this.pupN = n;
+  setPuppetMode(m, n, hd) {
+    if (this.mode === m && this.pupN === n && this.pupHd === !!hd) return;
+    this.pupN = n; this.pupHd = !!hd;
     setTimeout(() => { if (this._lastRoster) this.applyRoster(this._lastRoster); }, 0); // 팀 유니폼으로 다시 입히기
     if (m === 'relay') this.buildRelay({ teams: Array.from({ length: n || 1 }, (_, i) => ({ idx: i })), LEG: 34 });
-    else if (m === 'sprint') this.buildSprint({ lanes: n || 1, LEN: 100 });
+    else if (m === 'sprint') this.buildSprint({ lanes: n || 1, LEN: 100, hurdles: hd ? HURDLES : null });
     else if (m === 'dodge') this.buildDodge({ balls: Array.from({ length: n || 2 }) });
     else if (m === 'baseball') this.buildBaseball({});
     else if (m === 'tug') this.buildTug({});
@@ -3076,6 +3077,10 @@ class Stage {
   puppetTargets(targets) {
     const S = this.puppetSnap;
     if (!S) return;
+    if (this.hurdleMeshes && this.hurdleMeshes.length) { // 걸려 넘어진 허들
+      const down = new Set((S.hh || []).map(x => x[0] + ':' + x[1]));
+      this.hurdleMeshes.forEach((row, ln) => row.forEach((g, i) => { g.rotation.z += ((down.has(ln + ':' + i) ? -1.45 : 0) - g.rotation.z) * 0.3; }));
+    }
     if (S.tx !== undefined) { this.tugX = S.tx; this.tugYc = !!S.ty; if (this.mode === 'tug') { const c = S.c; } }
     for (const a of S.a || []) {
       const id = 'p' + a[0];
@@ -3677,7 +3682,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1213-0043';
+const BUILD = '1213-0054';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -4543,6 +4548,7 @@ async function startHost() {
     }
     const snap = stage.snapshot(idxOf);
     snap.m = sim.type; snap.n = envParam();
+    if (sim.type === 'sprint' && sim.hurdles) { snap.hd = 1; const hh = []; for (const q of sim.r.values()) for (const i of q.hit || []) hh.push([q.lane, i]); snap.hh = hh; }
     publishAll('v', snap);
   }
 
@@ -5218,7 +5224,7 @@ function startController(code) {
       for (const f of v.fx || []) if (String(f[0]).charCodeAt(0) === 1 && (last.role === 'bat' || last.role === 'runner')) { sfx.crack(+String(f[0]).slice(1)); buzz(60); }
       this.snap = v; this.lastAt = performance.now();
       if (!this.stage) return;
-      this.stage.setPuppetMode(v.m, v.n);
+      this.stage.setPuppetMode(v.m, v.n, v.hd);
       this.stage.puppetSnap = v;
     },
     onRoster(r) { this.roster = r; if (this.stage && r && r.list) this.stage.applyRoster(r.list); }
