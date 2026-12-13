@@ -2273,6 +2273,7 @@ class Stage {
       u.head.add(g); u.swimG = g;
     }
     if (u.swimG) u.swimG.visible = on;
+    if (!on && u.head) u.head.rotation.set(0, 0, 0);
     u.capG.visible = !on; u.hairG.visible = !on; u.glassG.visible = !on;
     // 얼굴의 앞머리 그림도 수모 속으로 (앞머리 없는 얼굴로 교체)
     if (u.faceMesh) { if (!u.faceM0) u.faceM0 = u.faceMesh.material; u.faceMesh.material = on ? this.faceMat(Object.assign({}, u.look, { hs: 3 })) : u.faceM0; }
@@ -2642,8 +2643,13 @@ class Stage {
     aL.rotation.set(p % (Math.PI * 2), 0, 0.25);
     aR.rotation.set((p + Math.PI) % (Math.PI * 2), 0, -0.25);
     lL.rotation.x = Math.sin(p * 4) * 0.35; lR.rotation.x = -Math.sin(p * 4) * 0.35;
-    if (tg.br) u.inner.rotation.z = Math.sin(this.time * 9) * 0.25; // 숨쉬기: 고개 돌리듯 몸을 살짝 비틂
-    else u.inner.rotation.z = 0;
+    // 숨쉬기: 몸을 옆으로 굴리면서 고개를 옆으로 돌려 입을 물 밖으로 (오른쪽 호흡)
+    u.brA = (u.brA || 0) + ((tg.br ? 1 : 0) - (u.brA || 0)) * Math.min(1, dt * 14);
+    const b = u.brA;
+    u.inner.rotation.z = 0;
+    u.inner.rotation.y = Math.sin(p) * 0.22 * (1 - b) - b * 0.75; // 평소엔 스트로크 따라 살짝 롤링
+    if (u.head) { u.head.rotation.y = -b * 0.95; u.head.rotation.x = -b * 0.25; }
+    if (b > 0.3) aR.rotation.set(-2.2 - b * 0.6, 0, -0.35); // 숨 쉬는 쪽 팔은 뒤에서 넘어오는 중
   }
 
   buildSprint(sim) {
@@ -3013,7 +3019,7 @@ class Stage {
   //    민트색 지붕의 긴 학교 건물, 옆에 보라빛 농구장, 남쪽엔 키 큰 나무 줄
   buildSehwaField() {
     const T = this.T;
-    const FX = 34, FZ = 21;
+    const FX = 30, FZ = 14;
     this.box(FX * 2 + 14, 0.04, FZ * 2 + 12, '#a8a29e', 0, 0.02, -1); // 회색 테두리 바닥
     for (let i = 0; i < 12; i++) { // 잔디 줄무늬
       const w = FX * 2 / 12;
@@ -3041,7 +3047,7 @@ class Stage {
     const fans = [];
     const fill = this.lite ? 0.3 : 0.75;
     const st = { rows: 8, rowD: 1.0, rise: 0.48, y0: 0, start: 0, c1: '#cbd5e1', c2: '#e2e8f0', fans, fill, cx: 0, cz: 0 };
-    this.seatBlock([-30, -FZ - 3], [30, -FZ - 3], st);
+    this.seatBlock([-30, -FZ - 2.5], [30, -FZ - 2.5], st);
     this.seatBlock([FX + 3, -FZ + 4], [FX + 3, FZ - 4], Object.assign({}, st, { rows: 5 })); // 동쪽 작은 스탠드
     // 스탠드 뒤 학교 건물 (크림색 벽, 줄줄이 창문, 민트색 지붕)
     const wallTex = this.schoolWallTex();
@@ -3056,13 +3062,13 @@ class Stage {
       const roof = this.box(w + 0.8, 0.5 + roofExtra, d + 0.8, '#6fbf9d', x, hgt + 0.25, z); roof.rotation.y = rotY || 0;
       return b;
     };
-    mk(74, 16, 12, 0, -FZ - 20);          // 본관 (세화여고)
+    mk(74, 16, 12, 0, -FZ - 18);          // 본관 (세화여고)
     mk(12, 14, 46, FX + 20, -6);           // 동쪽 건물 (남북으로 긴 건물)
     mk(22, 10, 10, -FX - 16, -FZ - 18);    // 서쪽 낮은 건물
     const sign = this.textSprite('世和 세화여자고등학교', { size: 72, scale: 2.2, bg: '#1e3a8a', color: '#ffffff' });
-    sign.position.set(0, 13.2, -FZ - 13.6); this.env.add(sign);
+    sign.position.set(0, 13.2, -FZ - 11.6); this.env.add(sign);
     const ban = this.textSprite('🎉 SEHWA 체육대회 🎉', { size: 64, scale: 1.6, bg: '#2a4b9b', color: '#facc15' });
-    ban.position.set(0, 6.8, -FZ - 12.4); this.env.add(ban);
+    ban.position.set(0, 6.6, -FZ - 10.6); this.env.add(ban);
     // 남쪽·서쪽 키 큰 나무 줄
     const trunkM = this.cachedMat('trunk2', '#7c4a2a'), leafM = this.cachedMat('leaf2', '#2f6b3a');
     const tg = this.geo.tTrunk || (this.geo.tTrunk = new T.CylinderGeometry(0.25, 0.35, 4, 6));
@@ -3985,7 +3991,7 @@ class Stage {
       this.tugX = sim.x; this.tugYc = sim.yc;
       if (Math.abs(sim.x) > TUG.WIN * 0.55) this.hype = Math.max(this.hype, 0.8); // 이기기 직전엔 관중 들썩
       const span = Math.max(...sim.teams.map(tm => tm.members.length)) * 0.62 + 4;
-      this.setCam(sim.x * 0.5, 3.2 + span * 0.32, 5.5 + span * 0.78, sim.x * 0.5, 0.9, 0);
+      this.setCam(sim.x * 0.5, 2.6 + span * 0.2, 6 + span * 0.82, sim.x * 0.5, 1.9, -2); // 낮은 각도: 뒤로 스탠드 관중과 학교 건물이 보이게
       sim.teams.forEach((tm, ti) => {
         const sd = ti === 0 ? -1 : 1;
         const pw = Math.min(1, tm.rate / 8);
@@ -4305,7 +4311,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1213-1831';
+const BUILD = '1214-0015';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
