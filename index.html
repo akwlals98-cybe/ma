@@ -1868,6 +1868,10 @@ class Stage {
       temple: new T.BoxGeometry(0.02, 0.02, 0.26),
       visor: new T.CylinderGeometry(0.43, 0.43, 0.14, 24, 1, true, -0.95, 1.9),
       strap: new T.CylinderGeometry(0.416, 0.416, 0.06, 24, 1, true, 0.95, Math.PI * 2 - 1.9),
+      swimCap: new T.SphereGeometry(0.428, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.47),
+      gogLens: new T.CylinderGeometry(0.095, 0.095, 0.04, 20),
+      gogRim: new T.CylinderGeometry(0.115, 0.115, 0.05, 20),
+      gogBand: new T.CylinderGeometry(0.422, 0.422, 0.05, 28, 1, true),
       eyeblack: new T.BoxGeometry(0.11, 0.032, 0.012),
       mouthLine: new T.BoxGeometry(0.12, 0.022, 0.02),
       mouthO: new T.SphereGeometry(0.045, 12, 10),
@@ -2135,6 +2139,34 @@ class Stage {
       }
     }
   }
+  // 🏊 수영 경기: 모자 → 수모, 안경 → 수경 (다른 경기로 가면 원래대로)
+  setSwimGear(av, on) {
+    const u = av.userData; on = !!on;
+    if (u.swimGear === on || !u.capG) return;
+    u.swimGear = on;
+    const T = this.T, G = this.geo;
+    if (on && !u.swimG) {
+      const g = new T.Group();
+      this._swc = this._swc || {};
+      const capM = this._swc[u.teamC] || (this._swc[u.teamC] = this.mat['_swc' + u.teamC] = new T.MeshStandardMaterial({ color: u.teamC, roughness: 0.28, metalness: 0.05 })); // 실리콘처럼 반질반질
+      const sc = new T.Mesh(G.swimCap, capM); sc.position.y = 0.0; sc.rotation.x = -0.32; sc.castShadow = true; g.add(sc);
+      const logo = new T.Mesh(G.capLogo, this.capLogoMat(u.trimC || '#ffffff')); logo.position.set(0, 0.18, -0.39); logo.rotation.set(0.4, Math.PI, 0); g.add(logo); // 뒤통수에 S
+      const lensM = this.cachedMat('gogLens' + ((u.num || 0) % 4), ['#2563eb', '#7c3aed', '#0891b2', '#db2777'][(u.num || 0) % 4]);
+      if (lensM.metalness !== undefined) { lensM.metalness = 0.85; lensM.roughness = 0.12; }
+      const rimM = this.cachedMat('gogRim', '#0f172a');
+      for (const side of [-1, 1]) {
+        const rim = new T.Mesh(G.gogRim, rimM); rim.position.set(side * 0.14, -0.02, 0.385); rim.rotation.x = Math.PI / 2; rim.scale.set(1, 1, 0.85); g.add(rim);
+        const l = new T.Mesh(G.gogLens, lensM); l.position.set(side * 0.14, -0.02, 0.405); l.rotation.x = Math.PI / 2; l.scale.set(1, 1, 0.85); g.add(l);
+      }
+      const br = new T.Mesh(G.bridge, rimM); br.position.set(0, -0.02, 0.41); g.add(br);
+      const band = new T.Mesh(G.gogBand, rimM); band.position.y = -0.02; g.add(band);
+      u.head.add(g); u.swimG = g;
+    }
+    if (u.swimG) u.swimG.visible = on;
+    u.capG.visible = !on; u.hairG.visible = !on; u.glassG.visible = !on;
+    // 얼굴의 앞머리 그림도 수모 속으로 (앞머리 없는 얼굴로 교체)
+    if (u.faceMesh) { if (!u.faceM0) u.faceM0 = u.faceMesh.material; u.faceMesh.material = on ? this.faceMat(Object.assign({}, u.look, { hs: 3 })) : u.faceM0; }
+  }
   faceMat(look) {
     const key = [look.ex, look.eb, look.sk, look.hs, look.hc].join('|');
     this._fm = this._fm || {};
@@ -2282,22 +2314,25 @@ class Stage {
     face.renderOrder = 2;
     head.add(face);
     // 선글라스 / 고글
+    const glassG = new T.Group(); head.add(glassG);
     if (look.g === 1) {
       for (const side of [-1, 1]) {
-        const l = mesh(G.lens, M.lens, side * 0.135, -0.03, 0.39); l.rotation.x = Math.PI / 2; head.add(l);
-        const t = mesh(G.temple, M.frame, side * 0.3, -0.01, 0.24); t.rotation.y = side * -0.5; head.add(t);
+        const l = mesh(G.lens, M.lens, side * 0.135, -0.03, 0.39); l.rotation.x = Math.PI / 2; glassG.add(l);
+        const t = mesh(G.temple, M.frame, side * 0.3, -0.01, 0.24); t.rotation.y = side * -0.5; glassG.add(t);
       }
-      head.add(mesh(G.bridge, M.frame, 0, -0.01, 0.405));
+      glassG.add(mesh(G.bridge, M.frame, 0, -0.01, 0.405));
     } else if (look.g === 2) {
-      head.add(mesh(G.visor, M.visor, 0, -0.02, 0));
-      head.add(mesh(G.strap, M.frame, 0, -0.02, 0));
+      glassG.add(mesh(G.visor, M.visor, 0, -0.02, 0));
+      glassG.add(mesh(G.strap, M.frame, 0, -0.02, 0));
     }
     // 모자 + 챙 + 꼭지 단추 + 뒷머리
-    const cap = mesh(G.cap, team, 0, 0.02, 0, true); cap.rotation.x = -0.12; head.add(cap);
-    const brim = mesh(G.brim, team, 0, 0.165, 0.325); brim.rotation.x = 0.28; brim.scale.set(1.05, 1.4, 1.05); head.add(brim);
-    head.add(mesh(G.capBtn, trimM, 0, 0.425, -0.05));
-    const capS = new T.Mesh(G.capLogo, this.capLogoMat(trimC)); capS.position.set(0, 0.25, 0.36); capS.rotation.x = -0.35; head.add(capS);
-    this.addHair(head, look.hs, hairM, mesh);
+    const capG = new T.Group(); head.add(capG);
+    const cap = mesh(G.cap, team, 0, 0.02, 0, true); cap.rotation.x = -0.12; capG.add(cap);
+    const brim = mesh(G.brim, team, 0, 0.165, 0.325); brim.rotation.x = 0.28; brim.scale.set(1.05, 1.4, 1.05); capG.add(brim);
+    capG.add(mesh(G.capBtn, trimM, 0, 0.425, -0.05));
+    const capS = new T.Mesh(G.capLogo, this.capLogoMat(trimC)); capS.position.set(0, 0.25, 0.36); capS.rotation.x = -0.35; capG.add(capS);
+    const hairG = new T.Group(); head.add(hairG);
+    this.addHair(hairG, look.hs, hairM, mesh);
     inner.add(head);
 
     const ring = new T.Mesh(this.geo.ring, this.mat.ring);
@@ -2311,7 +2346,7 @@ class Stage {
     const label = this.textSprite(name, { size: 44, scale: 0.5, bg: teamColor || undefined });
     label.position.y = 2.1;
     g.add(label);
-    g.userData = { inner, mat: team, label, ring, name, legs, arms, head, bat, swingT: 0, throwT: 0, phase: Math.random() * 6, face: 0, init: false, look, num, tc: teamColor || '' };
+    g.userData = { inner, mat: team, label, ring, name, legs, arms, head, bat, capG, hairG, glassG, faceMesh: face, teamC: team.color && team.color.getHexString ? '#' + team.color.getHexString() : '#2563eb', trimC, swingT: 0, throwT: 0, phase: Math.random() * 6, face: 0, init: false, look, num, tc: teamColor || '' };
     this.scene.add(g);
     return g;
   }
@@ -3761,6 +3796,7 @@ class Stage {
         if (u.label.material) { u.label.material.depthTest = lobbyLab; u.label.material.needsUpdate = true; }
         u.swLab = undefined;
       }
+      this.setSwimGear(av, this.mode === 'swim');
       this.updIndicators(av, u, tg);
       const onMound = this.mode === 'baseball' && run < 0.5 && !tg.bat && Math.abs(av.position.x - BB_MOUND[0]) < 1.4 && Math.abs(av.position.z - BB_MOUND[1]) < 1.4;
       u.bat.visible = !!tg.bat;
@@ -3968,7 +4004,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1213-1254';
+const BUILD = '1213-1406';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -5171,7 +5207,7 @@ async function startHost() {
         case 'pracEnd': {
           hidePractice();
           if (e.relayout) { if (sim.type === 'swim') stage.buildSwim(sim); else stage.buildSprint(sim); }
-          stage.resetRunners?.([...players.keys()]); hudEls.last = '';
+          stage.resetRunners?.([...players.keys()]); if (hudEls) hudEls.last = '';
           bbMsg = '연습 끝! 이제 진짜 경기 🏁'; bbMsgT = 2.5; sfx.whistle(); bgm.duck(2000);
           break;
         }
