@@ -2360,6 +2360,10 @@ class Stage {
     // 수영장 둘레 데크 (물 자리는 비워 둠) + 파란 타일 바닥과 벽
     this.box(L + 16, 0.5, 6, '#e2e8f0', 0, -0.22, W / 2 + 3); this.box(L + 16, 0.5, 6, '#e2e8f0', 0, -0.22, -W / 2 - 3);
     this.box(8, 0.5, W, '#e2e8f0', -L / 2 - 4, -0.22, 0); this.box(8, 0.5, W, '#e2e8f0', L / 2 + 4, -0.22, 0);
+    // 결승 쪽 넓은 바닥(시상식 자리) + 둘레 관중석 (실내 수영장처럼 양옆이 가파른 스탠드)
+    const SX1 = L / 2 + 37, SAZ = W / 2 + 6;
+    this.box(SX1 - (L / 2 + 8), 1.7, SAZ * 2, '#e2e8f0', (SX1 + L / 2 + 8) / 2, -0.82, 0);
+    this.buildArena({ x0: -L / 2 - 8, x1: SX1, az: SAZ, base: -1.7, c1: '#0284c7', c2: '#0ea5e9', u1: '#0369a1', u2: '#0284c7', wall: '#f1f5f9', roof: '#e2e8f0', title: '🏊 50m 자유형', shirts: ['#0ea5e9', '#ffffff', '#facc15', '#22d3ee', '#f8fafc', '#f472b6', '#2563eb', '#ef4444'] });
     this.box(L, 0.2, W, '#38bdf8', 0, -1.4, 0);
     for (let i = 0; i < n; i++) this.box(L, 0.21, 0.25, '#1e3a8a', 0, -1.39, this.sLaneZ(i)); // 바닥 레인 선
     this.box(L, 1.4, 0.1, '#bae6fd', 0, -0.7, W / 2); this.box(L, 1.4, 0.1, '#bae6fd', 0, -0.7, -W / 2);
@@ -2435,6 +2439,7 @@ class Stage {
       t.position.set(-L / 2 + m, 0.9, W / 2 + 1.2);
       this.env.add(t);
     }
+    this.buildArena({ x0: -L / 2 - 14, x1: L / 2 + 30, az: W / 2 + 4, c1: '#b91c1c', c2: '#dc2626', u1: '#1d4ed8', u2: '#2563eb', wall: '#e5e7eb', roof: '#f8fafc', title: sim.hurdles ? '🏃 100m 허들' : '🏃 100m 달리기', shirts: ['#ef4444', '#ffffff', '#facc15', '#2563eb', '#f8fafc', '#22c55e', '#f97316', '#1e3a8a'] });
     this.hurdleMeshes = [];
     if (sim.hurdles) {
       const barM = new T.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5 }), stripeM = new T.MeshStandardMaterial({ color: '#ef4444', roughness: 0.5 }), legM = new T.MeshStandardMaterial({ color: '#374151', roughness: 0.6 });
@@ -2523,12 +2528,13 @@ class Stage {
     const ux = dx / len, uz = dz / len;
     let nx = uz, nz = -ux; // 바깥쪽 방향
     const mx = (p0[0] + p1[0]) / 2, mz = (p0[1] + p1[1]) / 2;
-    if ((mx - 0) * nx + (mz + 16) * nz < 0) { nx = -nx; nz = -nz; }
+    const cx = o.cx ?? 0, cz = o.cz ?? -16;
+    if ((mx - cx) * nx + (mz - cz) * nz < 0) { nx = -nx; nz = -nz; }
     const ang = Math.atan2(-uz, ux);
     for (let rI = 0; rI < o.rows; rI++) {
       const off = o.start + rI * o.rowD + o.rowD / 2;
       const top = o.y0 + (rI + 1) * o.rise;
-      const hgt = o.y0 > 0 ? o.rise + 0.6 : top;
+      const hgt = o.y0 > 0 ? o.rise + 0.6 : top - (o.base || 0);
       const m = this.box(len + 0.05, hgt, o.rowD, rI % 2 ? o.c1 : o.c2, mx + nx * off, top - hgt / 2, mz + nz * off);
       m.rotation.y = ang;
       // 관중 자리
@@ -2583,12 +2589,15 @@ class Stage {
     const leg = this.box(1.2, 21, 1.2, '#64748b', 0, 10.5, -70.5);
     this.board = { canvas: bc, tex: btex, key: '' };
     this.drawBoard(['⚾ 우리 반 야구', '', '']);
-    // 관중 (인스턴싱: 몸 + 머리)
+    this.makeCrowd(fans, ['#1d4ed8', '#2563eb', '#1e40af', '#ffffff', '#f8fafc', '#60a5fa', '#ef4444', '#facc15']);
+  }
+  // 관중 (인스턴싱: 몸 + 머리)
+  makeCrowd(fans, shirt) {
+    const T = this.T;
     const N = fans.length;
     const bodyG = new T.CapsuleGeometry(0.22, 0.3, 3, 6), headG = new T.SphereGeometry(0.2, 8, 6);
     const bodies = new T.InstancedMesh(bodyG, new T.MeshStandardMaterial({ roughness: 0.8 }), N);
     const heads = new T.InstancedMesh(headG, new T.MeshStandardMaterial({ color: '#f1c7a0', roughness: 0.8 }), N);
-    const shirt = ['#1d4ed8', '#2563eb', '#1e40af', '#ffffff', '#f8fafc', '#60a5fa', '#ef4444', '#facc15'];
     const col = new T.Color(), mtx = new T.Matrix4();
     fans.forEach((f, i) => {
       col.set(shirt[Math.floor(Math.random() * shirt.length)]);
@@ -2600,6 +2609,71 @@ class Stage {
     bodies.instanceColor.needsUpdate = true;
     this.env.add(bodies, heads);
     this.crowd = { fans, bodies, heads, mtx };
+  }
+
+  // 🏟️ 육상·수영 경기장 관중석: 경기장을 빙 둘러싼 그릇 모양 (긴 쪽은 2층 + 지붕, 결승 쪽엔 전광판)
+  buildArena(o) {
+    const T = this.T;
+    this.trees.visible = false;
+    const { x0, x1, az, base = 0 } = o;
+    const cx = (x0 + x1) / 2, c = Math.min(12, az * 0.7);
+    const pts = [[x0 + c, -az], [x1 - c, -az], [x1, -az + c], [x1, az - c], [x1 - c, az], [x0 + c, az], [x0, az - c], [x0, -az + c], [x0 + c, -az]];
+    const fans = [];
+    const fill = this.lite ? 0.3 : 0.8;
+    const lower = { rows: 10, rowD: 1.1, rise: 0.6, y0: 0, base, start: 0, c1: o.c1, c2: o.c2, fans, fill, cx, cz: 0 };
+    const upper = { rows: 8, rowD: 1.1, rise: 0.8, y0: 9, start: 10 * 1.1 + 2.4, c1: o.u1, c2: o.u2, fans, fill: fill * 0.85, cx, cz: 0 };
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i], p1 = pts[i + 1];
+      const info = this.seatBlock(p0, p1, lower);
+      // 앞쪽 광고판 (SEHWA)
+      const ad = this.box(info.len, 0.9, 0.12, i % 2 ? '#0f172a' : '#1e3a8a', info.mx - info.nx * 0.15, base + 0.45 + (base < 0 ? 1.6 : 0), info.mz - info.nz * 0.15); ad.rotation.y = info.ang;
+      const near = (p0[1] + p1[1]) / 2 > az * 0.5;
+      if (near) continue; // 카메라 쪽은 1층만 (화면을 가리지 않게)
+      this.seatBlock(p0, p1, upper);
+      const off = upper.start - 0.6;
+      const wall = this.box(info.len + 0.1, 9.1, 0.6, o.wall, info.mx + info.nx * off, 4.55, info.mz + info.nz * off); wall.rotation.y = info.ang;
+      const roofOff = upper.start + upper.rows * upper.rowD * 0.5;
+      const roof = this.box(info.len + 0.6, 0.4, upper.rows * upper.rowD * 1.45, o.roof, info.mx + info.nx * roofOff, upper.y0 + upper.rows * upper.rise + 4.5, info.mz + info.nz * roofOff); roof.rotation.y = info.ang;
+    }
+    // 앞쪽 광고판 글자
+    for (const [x, z] of [[cx - 22, -az + 0.2], [cx + 22, -az + 0.2], [cx, -az + 0.2]]) {
+      const t = this.textSprite('SEHWA', { size: 64, scale: 0.9, bg: '#1e3a8a', color: '#facc15' }); t.position.set(x, base + 1.0 + (base < 0 ? 1.6 : 0), z); this.env.add(t);
+    }
+    // 조명탑 4개
+    for (const [x, z] of [[x0 - 8, -az - 22], [x1 + 8, -az - 22], [x0 - 8, az + 16], [x1 + 8, az + 16]]) {
+      const pole = new T.Mesh(new T.CylinderGeometry(0.4, 0.6, 36, 8), new T.MeshStandardMaterial({ color: '#cbd5e1' })); pole.position.set(x, 18, z); this.env.add(pole);
+      const lamp = new T.Mesh(new T.BoxGeometry(7, 4, 0.6), new T.MeshStandardMaterial({ color: '#f8fafc', emissive: '#fef9c3', emissiveIntensity: 0.9 }));
+      lamp.position.set(x, 37, z); lamp.lookAt(cx, 0, 0); this.env.add(lamp);
+    }
+    // 결승 쪽 대형 전광판
+    const bc = document.createElement('canvas'); bc.width = 512; bc.height = 200;
+    const btex = new T.CanvasTexture(bc); btex.colorSpace = T.SRGBColorSpace;
+    const bw = Math.min(30, az * 1.2);
+    const board = new T.Mesh(new T.PlaneGeometry(bw, bw * 0.39), new T.MeshBasicMaterial({ map: btex }));
+    const bx = x1 + 10 * 1.1 + 8;
+    board.position.set(bx - 0.5, 20, 0); board.rotation.y = -Math.PI / 2; this.env.add(board);
+    this.box(0.8, bw * 0.39 + 1, bw + 1, '#0f172a', bx, 20, 0);
+    this.box(1.2, 15, 1.2, '#64748b', bx + 0.3, 7.5, 0);
+    this.board = { canvas: bc, tex: btex, key: '' };
+    this.drawBoard([o.title, '', 'SEHWA']);
+    this.makeCrowd(fans, o.shirts);
+  }
+
+  // 전광판: 기록 시계 + 선두, 막판엔 관중 함성
+  arenaLive(sim) {
+    if (!this.board || !sim.board || this.pod) return;
+    const cur = sim.cur || sim, b = sim.board();
+    if (!b.length) return;
+    const L = cur.LEN || 100, top = b[0];
+    const t = cur.time || 0;
+    const nm = this.avatars.get(top.id)?.userData.name || '';
+    const key = t.toFixed(1) + nm;
+    if (key !== this.board.key) {
+      this.board.key = key;
+      const title = this.mode === 'swim' ? '🏊 50m 자유형' : sim.hurdles ? '🏃 100m 허들' : '🏃 100m 달리기';
+      this.drawBoard([(sim.mode === 'heats' ? sim.label + ' · ' : '') + title, t.toFixed(2), top.fin ? `🥇 ${nm}  ${top.fin.toFixed(2)}초` : `선두 ${nm}`]);
+    }
+    if (!top.fin && top.pos > L * 0.7) this.hype = Math.max(this.hype, 0.7);
   }
   drawBoard(lines) {
     const b = this.board; if (!b) return;
@@ -3028,7 +3102,6 @@ class Stage {
     const swim = this.mode === 'swim', L = swim ? 50 : 100;
     const P = { x: L / 2 + 22, z: 0 };
     const H = [1.25, 0.9, 0.62], ZS = [0, -1.75, 1.75], COL = ['#facc15', '#cbd5e1', '#d97706'];
-    if (swim) this.box(28, 1.7, 24, '#e2e8f0', P.x, -0.82, 0); // 수영장 옆 바닥
     this.box(9, 0.05, 7.5, '#1e3a8a', P.x - 0.6, 0.03, 0);       // 시상식 매트
     for (let r = 0; r < 3; r++) {
       const m = this.box(1.7, H[r], 1.7, '#f8fafc', P.x, H[r] / 2, ZS[r], { cast: true }); m.castShadow = true;
@@ -3327,6 +3400,7 @@ class Stage {
       const goal = clamp(this.sX(lead) + 3, -sim.LEN / 2 + 3, sim.LEN / 2 - 5);
       this.sCamX += (goal - this.sCamX) * Math.min(1, dt * 1.5);
       const dist = 9 + W * 0.45;
+      this.arenaLive(sim);
       this.setCam(this.sCamX - 4, dist * 0.75, dist * 0.85, this.sCamX + 1, -0.3, 0);
       const L = sim.LEN;
       for (const q of sim.r.values()) {
@@ -3347,6 +3421,7 @@ class Stage {
       const goal = clamp(this.sX(lead) + 2, -sim.LEN / 2 + 1, sim.LEN / 2 - 4);
       this.sCamX += (goal - this.sCamX) * Math.min(1, dt * 1.5);
       const dist = 12 + W * 0.5;
+      this.arenaLive(sim);
       this.setCam(this.sCamX - 3, dist * 0.85, dist * 0.8, this.sCamX + 1, 0, 0);
       for (const q of sim.r.values()) {
         const done = !!q.fin;
@@ -3806,7 +3881,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1213-1103';
+const BUILD = '1213-1153';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
