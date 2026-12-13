@@ -3050,7 +3050,7 @@ class Stage {
       for (let k = 0; k < 6; k++) {
         if (k === 2) mats.push(this.cachedMat('mintRoof', '#7cc8a8'));
         else if (k === 3) mats.push(this.cachedMat('schoolBase', '#e7dcc3'));
-        else { const t = wallTex.clone(); t.needsUpdate = true; t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(Math.max(1, Math.round((k < 2 ? d : w) / 4)), Math.max(1, Math.round(hgt / 3.4))); mats.push(new T.MeshStandardMaterial({ map: t, roughness: 0.85 })); }
+        else { const t = wallTex.clone ? wallTex.clone() : wallTex; t.needsUpdate = true; t.wrapS = t.wrapT = T.RepeatWrapping; if (t.repeat) t.repeat.set(Math.max(1, Math.round((k < 2 ? d : w) / 4)), Math.max(1, Math.round(hgt / 3.4))); mats.push(new T.MeshStandardMaterial({ map: t, roughness: 0.85 })); }
       }
       const b = new T.Mesh(new T.BoxGeometry(w, hgt, d), mats); b.position.set(x, hgt / 2, z); b.rotation.y = rotY || 0; b.receiveShadow = true; this.env.add(b);
       const roof = this.box(w + 0.8, 0.5 + roofExtra, d + 0.8, '#6fbf9d', x, hgt + 0.25, z); roof.rotation.y = rotY || 0;
