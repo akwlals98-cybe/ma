@@ -459,7 +459,7 @@ const LOOK = {
 // 🧑‍🏫 심판 선생님 캐릭터 3명 (경기장을 돌아다니며 심판)
 //  kit: 'bball' 세화 농구 유니폼 / 'black' 검은 반팔 + 검은 바지 · hair: 머리 모양 · extra: 안경·헤어밴드
 const COACHES = [
-  { id: 'ai:coach1', name: '🏀 마지민T 🏀', num: 14, kit: 'bball', hair: 'neat', look: { u: 0, n: 14, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 3, gl: 0, wb: 2, sh: 0, bn: 0 } },
+  { id: 'ai:coach1', name: '🏀 마지민T 🏀', num: 14, kit: 'bball', hair: 'fringe', look: { u: 0, n: 14, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 3, gl: 0, wb: 2, sh: 0, bn: 0 } },
   { id: 'ai:coach2', name: '⚽ 이광영T ⚽', num: 10, kit: 'soccer', hair: 'band', glasses: true, look: { u: 0, n: 10, g: 0, eb: 1, ex: 0, sk: 1, hc: 0, hs: 3, gl: 0, wb: 0, sh: 0, bn: 0 } },
   { id: 'ai:coach3', name: '⚾ 강시원T ⚾', num: 1, kit: 'baseball', hair: 'cap', look: { u: 0, n: 1, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 0, gl: 2, wb: 1, sh: 0, bn: 0 } }
 ];
@@ -3676,12 +3676,14 @@ class Stage {
     }
     if (C.hair !== 'band' && C.hair !== 'cap') {
       const fG = G.fringe || (G.fringe = new T.SphereGeometry(1, 10, 8));
-      const lens = C.hair === 'fringe' ? [0.09, 0.115, 0.085, 0.12, 0.095, 0.115, 0.08, 0.105, 0.09] : [0.07, 0.08, 0.065, 0.075, 0.07, 0.08, 0.065, 0.075, 0.07];
+      const spiky = C.hair === 'fringe'; // 삐죽삐죽: 길이 차이를 크게, 끝을 조금 좁게, 좌우로 더 비틀기
+      const lens = spiky ? [0.08, 0.13, 0.075, 0.14, 0.09, 0.135, 0.07, 0.125, 0.085] : [0.07, 0.08, 0.065, 0.075, 0.07, 0.08, 0.065, 0.075, 0.07];
       lens.forEach((len, k) => {
-        const a = -0.95 + k * 0.2375;
-        const f = new T.Mesh(fG, hairM); f.scale.set(0.085, len, 0.03);
+        const a = spiky ? -0.8 + k * 0.2 : -0.95 + k * 0.2375;
+        const cG = G.fringeTip || (G.fringeTip = new T.ConeGeometry(1, 1, 6));
+        const f = new T.Mesh(spiky ? cG : fG, hairM); if (spiky) f.scale.set(0.075, len * 1.9, 0.028); else f.scale.set(0.085, len, 0.03); // 삐죽: 납작한 뾰족 다발 (이마에 붙어서 튀어나오진 않게)
         const r = 0.402, y = 0.19 - len * 0.55;
-        f.position.set(Math.sin(a) * r, y, Math.cos(a) * r); f.rotation.set(-0.25, a, (k % 2 ? 1 : -1) * 0.12);
+        f.position.set(Math.sin(a) * r, y, Math.cos(a) * r); f.rotation.set(spiky ? Math.PI + 0.25 : -0.25, a, (k % 2 ? 1 : -1) * (spiky ? 0.22 : 0.12)); if (spiky) f.rotation.y = a + Math.PI; // 끝이 아래로
         u.head.add(f);
       });
     }
@@ -4565,7 +4567,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1214-1149';
+const BUILD = '1214-1153';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
