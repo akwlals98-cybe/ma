@@ -385,6 +385,35 @@ body.practice .sprintHud{display:none}
 .jrBtn.air{background:#86efac;box-shadow:0 10px 0 #15803d}
 .jrBtn:disabled{opacity:.45}
 .ctl.hasPv .jrBtn{min-height:0}
+/* 🏆 종합 메달판 */
+#medalBtn{margin-top:8px}
+#medalBoard{position:fixed;inset:0;z-index:120;background:rgba(2,6,23,.72);display:grid;place-items:center;padding:2vh 2vw}
+#medalBoard .mbCard{width:min(1400px,96vw);max-height:94vh;overflow:auto;background:#0f172a;color:#fff;border-radius:26px;padding:22px 26px;box-shadow:0 30px 80px rgba(0,0,0,.5);display:flex;flex-direction:column;gap:12px}
+#medalBoard .mbHead{display:flex;align-items:center;justify-content:space-between}
+#medalBoard h2{margin:0;font-size:clamp(26px,2.6vw,44px)}
+#medalBoard h3{margin:0 0 8px;font-size:clamp(18px,1.6vw,26px)}
+#medalBoard .mbGames{display:flex;flex-wrap:wrap;gap:6px}
+#medalBoard .chip{background:#1e293b;border-radius:999px;padding:4px 12px;font-size:14px}
+#medalBoard .mbBody{display:grid;grid-template-columns:minmax(280px,1fr) 1.6fr;gap:18px;min-height:0}
+#medalBoard .mbTeam{display:grid;grid-template-columns:44px 90px 1fr auto;grid-template-rows:auto auto;align-items:center;gap:2px 10px;padding:10px 12px;margin-bottom:8px;border-radius:16px;background:#1e293b;border-left:8px solid var(--c)}
+#medalBoard .mbTeam .rk{font-size:30px;grid-row:span 2}
+#medalBoard .mbTeam .tn{font-weight:900;font-size:20px;color:var(--c)}
+#medalBoard .mbTeam .bar{height:14px;border-radius:999px;background:#0b1220;overflow:hidden}
+#medalBoard .mbTeam .bar i{display:block;height:100%;background:var(--c)}
+#medalBoard .mbTeam .pt{font-size:24px}
+#medalBoard .mbTeam small{grid-column:2/5;color:#94a3b8}
+#medalBoard .mbNote,#medalBoard .mbLegend{color:#94a3b8;font-size:13px;margin:4px 0 0}
+#medalBoard .mbTable{display:flex;flex-direction:column;gap:3px;max-height:58vh;overflow:auto}
+#medalBoard .mbRow{display:grid;grid-template-columns:52px 1fr 40px 40px 40px 44px 40px 64px;align-items:center;gap:4px;padding:6px 10px;border-radius:12px;background:#1e293b;font-size:clamp(15px,1.2vw,20px);text-align:center}
+#medalBoard .mbRow .nm{text-align:left;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#medalBoard .mbRow.hd{background:none;color:#94a3b8;font-size:14px;position:sticky;top:0;background:#0f172a}
+#medalBoard .mbRow.top{background:linear-gradient(90deg,#713f12,#1e293b)}
+#medalBoard .btns{display:flex;gap:10px;justify-content:center}
+.tallyNote{color:#fde047;font-weight:700;margin:6px 0}
+.myScore{margin:-4px auto 8px;padding:6px 14px;border-radius:999px;background:#1e293b;color:#fde047;font-weight:800;text-align:center;width:max-content;max-width:100%}
+@media (max-width:900px){#medalBoard .mbBody{grid-template-columns:1fr}}
+#medalBoard .mbCard>*{flex-shrink:0}
+#medalBoard .mbTable{max-height:48vh}
 </style>
 </head>
 <body>
@@ -3518,10 +3547,10 @@ class Stage {
 
   // 세리머니: 홈런(타자) / 삼진(투수). 폰에도 전달
   // 🏅 시상식: 1·2·3등이 시상대에 차례로 올라가고 메달을 받음 (달리기·수영 끝난 뒤)
-  startPodium(ids) {
-    if (this.pod || (this.mode !== 'sprint' && this.mode !== 'swim')) return;
+  startPodium(ids, opts = {}) {
+    if (this.pod || (this.mode !== 'sprint' && this.mode !== 'swim' && this.mode !== 'awards')) return;
     const swim = this.mode === 'swim', L = swim ? 50 : 100;
-    const P = { x: L / 2 + 22, z: 0 };
+    const P = opts.P || { x: L / 2 + 22, z: 0 };
     const H = [1.25, 0.9, 0.62], ZS = [0, -1.75, 1.75], COL = ['#facc15', '#cbd5e1', '#d97706'];
     this.box(9, 0.05, 7.5, '#1e3a8a', P.x - 0.6, 0.03, 0);       // 시상식 매트
     for (let r = 0; r < 3; r++) {
@@ -3532,9 +3561,16 @@ class Stage {
     }
     this.box(0.3, 4.7, 7.6, '#172554', P.x + 2.4, 2.35, 0);
     this.box(0.32, 0.25, 7.6, '#facc15', P.x + 2.4, 4.6, 0);
-    const tt = this.textSprite(swim ? '🏊 50m 자유형 시상식' : '🏃 100m 시상식', { size: 64, scale: 1.0, bg: '#1e3a8a' });
+    const tt = this.textSprite(opts.title || (swim ? '🏊 50m 자유형 시상식' : '🏃 100m 시상식'), { size: 64, scale: 1.0, bg: '#1e3a8a' });
     tt.position.set(P.x + 2.1, 4.15, 0); this.env.add(tt);
     this.pod = { ids, P, H, ZS, COL, t0: this.time, rev: [3.4, 2.2, 1.0], done: [false, false, false], medals: [], placed: false };
+  }
+  // 🎉 종합 시상식: 세화 운동장 한가운데 시상대
+  buildAwards(ids, title) {
+    this.clearEnv();
+    this.mode = 'awards';
+    this.buildSehwaField();
+    this.startPodium(ids, { P: { x: 4, z: 0 }, title });
   }
   podiumTargets(targets) {
     const D = this.pod, t = this.time - D.t0, P = D.P;
@@ -4311,7 +4347,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1214-0015';
+const BUILD = '1214-1004';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -4735,6 +4771,7 @@ async function startHost() {
           <div id="tmInfo" class="tmInfo hidden"></div>
           <div id="rules" class="rules"></div>
           <button id="startBtn" class="big">▶ 경기 시작!</button>
+          <button id="medalBtn" class="big alt">🏆 종합 메달판</button>
         </div>
       </div>
     </div>
@@ -4788,6 +4825,7 @@ async function startHost() {
   const players = new Map(); // id -> {id,name,bot,conn,connected}
   const kicked = new Set();
   let sim = null, mode = 'relay', teamCount = 4, code = '', teamHand = false, sprintMode = 'all', sprintKind = 'flat';
+  let gameIds = [];
   let practiceOn = true; try { practiceOn = localStorage.getItem('pe3d-prac') !== '0'; } catch (e) { }
   const handTeams = new Map(); // 선생님이 직접 짠 팀: id → 팀 번호
   let bbMsg = '', bbMsgT = 0;
@@ -4969,6 +5007,7 @@ async function startHost() {
     sfx.tone(v ? 520 : 780, 0.15, 'triangle', 0.12);
   }
   $('#pauseBtn').onclick = () => setPause(!paused);
+  $('#medalBtn').onclick = () => showMedalBoard();
   // 🪶 가벼운 모드: 그림자·해상도·관중을 줄여 느린 노트북에서도 부드럽게 (설정은 기억)
   const setLight = v => { stage.setLight(v); $('#lightBtn').classList.toggle('on', v); $('#lightBtn').textContent = v ? '🪶 가벼운 모드 켜짐' : '🪶 가벼운 모드'; try { localStorage.setItem('pe3d-light', v ? '1' : ''); } catch (e) { } };
   $('#lightBtn').onclick = () => setLight(!stage.light);
@@ -5168,7 +5207,7 @@ async function startHost() {
       if (p.bot) continue;
       if (p.connected && now - (p.lastSeen || 0) > 10000) { p.connected = false; changed = true; }
       if (!p.connected) continue;
-      const st = sim ? sim.status(p.id) : { g: 'lobby', num: p.num };
+      const st = sim ? sim.status(p.id) : Object.assign({ g: 'lobby', num: p.num }, tallyOf(p.name));
       if (paused) st.paused = 1;
       if (st.mates) st.mates = st.mates.map(id => players.get(id)?.name || '?');
       st.name = p.name;
@@ -5227,6 +5266,7 @@ async function startHost() {
     if (ids.length < 2) { alert('2명 이상 들어와야 시작할 수 있어요.\n(혼자 미리 보려면 "테스트 봇"을 추가해 보세요)'); return; }
     document.querySelector('.bbSwap')?.remove();
     const assign = teamHand && m !== 'swim' ? (fillHandTeams(), handTeams) : null;
+    gameIds = ids.slice();
     sim = m === 'relay' ? new RelaySim(ids, teamCount, assign) : m === 'sprint' ? new SprintMeet(ids, sprintMode, sprintKind === 'hurdle', 'run', practiceOn) : m === 'swim' ? new SprintMeet(ids, sprintMode, false, 'swim', practiceOn) : m === 'chase' ? new ChaseSim(ids, assign) : m === 'baseball' ? new BaseballSim(ids, 3, assign) : m === 'tug' ? new TugSim(ids, assign) : m === 'jump' ? new JumpSim(ids, assign) : new DodgeSim(ids, assign);
     if (m === 'sprint' && sprintMode === 'heats' && sim.mode !== 'heats') alert('예선은 6명 이상일 때 할 수 있어요. 이번엔 다 같이 뛰어요!');
     overShown = false; document.body.classList.remove('podium'); hidePractice();
@@ -5555,9 +5595,135 @@ async function startHost() {
     }
   }
 
+  /* ---------- 🏆 종합 메달판: 개인 점수 + 팀 점수 (선생님 노트북에 저장) ---------- */
+  const PTS = { gold: 5, silver: 3, bronze: 2, join: 1, win: 3, draw: 2, mvp: 1, tWin: 3, tDraw: 1, relayT: [5, 3, 2, 1], relayP: [3, 2, 1, 0] };
+  const GAME_LABEL = { relay: '🏃 이어달리기', sprint: '⏱️ 100m', hurdle: '🚧 허들', swim: '🏊 수영', dodge: '🏐 피구', baseball: '⚾ 야구', tug: '🪢 줄다리기', chase: '🚓 경찰과 도둑', jump: '🦘 단체 줄넘기' };
+  let tally;
+  function newTally() { return { games: [], P: {}, T: [0, 1, 2, 3].map(() => ({ pts: 0, w: 0, g: 0 })) }; }
+  try { tally = JSON.parse(localStorage.getItem('pe3d-tally') || 'null'); } catch (e) { }
+  if (!tally || !tally.P || !tally.T) tally = newTally();
+  const saveTally = () => { try { localStorage.setItem('pe3d-tally', JSON.stringify(tally)); } catch (e) { } };
+  const tP = name => tally.P[name] || (tally.P[name] = { name, pts: 0, g: 0, s: 0, b: 0, w: 0, mvp: 0, n: 0 });
+  const tallyKey = r => [r.pts, r.g, r.s, r.b, r.w, r.mvp].join(',');
+  const tallyRank = () => Object.values(tally.P).sort((a, b) => b.pts - a.pts || b.g - a.g || b.s - a.s || b.b - a.b || b.w - a.w || b.mvp - a.mvp || a.name.localeCompare(b.name));
+  function tallyOf(name) {
+    const r = tally.P[name]; if (!r || !tally.games.length) return {};
+    const rank = tallyRank().findIndex(x => x.name === name) + 1;
+    return { tp: r.pts, rk: rank, md: [r.g, r.s, r.b] };
+  }
+  function teamIdxOf(sim, id) {
+    if (sim.type === 'relay') return sim.teams.findIndex(t => t.members.includes(id));
+    if (sim.type === 'baseball') return sim.teams.findIndex(t => t.order.includes(id));
+    if (sim.pTeam) return sim.pTeam.get(id) ?? -1;
+    const q = sim.p && sim.p.get(id); return q ? q.team : -1;
+  }
+  function recordGame(sim) {
+    if (sim._recorded) return ''; sim._recorded = true;
+    const ids = gameIds.filter(id => players.has(id) && !players.get(id).bot); // 테스트 봇은 메달판에 안 올림
+    if (!ids.length) return '';
+    const nm = id => players.get(id)?.name || '?';
+    const add = (id, k, v = 1) => { const p = players.get(id); if (!p || p.bot) return; const r = tP(p.name); r[k] += v; };
+    const key = sim.type === 'sprint' && sim.hurdles ? 'hurdle' : sim.type;
+    for (const id of ids) { add(id, 'n'); add(id, 'pts', PTS.join); }
+    let mvp = null;
+    if (sim.type === 'sprint' || sim.type === 'swim') {
+      const top = sim.board().filter(q => q.fin && q.rank <= 3);
+      for (const q of top) { add(q.id, ['g', 's', 'b'][q.rank - 1]); add(q.id, 'pts', [PTS.gold, PTS.silver, PTS.bronze][q.rank - 1]); }
+    } else if (sim.type === 'relay') {
+      for (const t of sim.teams) {
+        const r = Math.max(0, (t.rank || sim.teams.length) - 1);
+        for (const id of t.members) { add(id, 'pts', PTS.relayP[r] || 0); if (r === 0) add(id, 'w'); }
+        const T = tally.T[t.idx]; T.g++; T.pts += PTS.relayT[r] || 0; if (r === 0) T.w++;
+      }
+    } else if (sim.type === 'chase') {
+      for (const q of sim.p.values()) if (q.team === sim.winner) { add(q.id, 'pts', PTS.win); add(q.id, 'w'); }
+      mvp = [...sim.p.values()].filter(q => q.team === 0).sort((a, b) => b.tags - a.tags)[0];
+      if (mvp && !mvp.tags) mvp = null;
+    } else {
+      const w = sim.winner;
+      for (const id of ids) {
+        const ti = teamIdxOf(sim, id); if (ti < 0) continue;
+        if (w < 0) add(id, 'pts', PTS.draw); else if (ti === w) { add(id, 'pts', PTS.win); add(id, 'w'); }
+      }
+      for (const ti of [0, 1]) { const T = tally.T[ti]; T.g++; if (w < 0) T.pts += PTS.tDraw; else if (ti === w) { T.pts += PTS.tWin; T.w++; } }
+      if (sim.type === 'dodge') mvp = [...sim.p.values()].sort((a, b) => (b.hits * 2 + b.catches) - (a.hits * 2 + a.catches))[0];
+      if (sim.type === 'jump') mvp = [...sim.p.values()].sort((a, b) => (b.ok - b.miss * 5) - (a.ok - a.miss * 5))[0];
+      if (sim.type === 'tug') mvp = [...sim.p.values()].sort((a, b) => b.taps - a.taps)[0];
+    }
+    if (mvp && players.has(mvp.id) && !players.get(mvp.id).bot) { add(mvp.id, 'mvp'); add(mvp.id, 'pts', PTS.mvp); }
+    tally.games.push({ k: key, t: Date.now(), mvp: mvp && !players.get(mvp.id)?.bot ? nm(mvp.id) : '' });
+    saveTally();
+    const top = tallyRank()[0];
+    return top ? `${top.name} ${top.pts}점` : '';
+  }
+  function showMedalBoard() {
+    $('#medalBoard')?.remove();
+    const ov = h('div', { id: 'medalBoard' });
+    const card = h('div', { class: 'mbCard' });
+    const close = () => ov.remove();
+    card.append(h('div', { class: 'mbHead' }, h('h2', { text: '🏆 오늘의 종합 메달판' }), h('button', { class: 'sm', text: '✕ 닫기', onclick: close })));
+    const chips = h('div', { class: 'mbGames' });
+    if (!tally.games.length) chips.append(h('span', { class: 'muted', text: '아직 끝난 경기가 없어요. 경기를 하면 여기에 점수가 쌓여요!' }));
+    tally.games.forEach((g, i) => chips.append(h('span', { class: 'chip', text: `${i + 1}. ${GAME_LABEL[g.k] || g.k}${g.mvp ? ' · ⭐' + g.mvp : ''}` })));
+    card.append(chips);
+    const body = h('div', { class: 'mbBody' });
+    // 팀 점수
+    const tw = h('div', { class: 'mbTeams' }, h('h3', { text: '👥 팀 점수' }));
+    const teams = tally.T.map((t, i) => ({ ...t, i })).filter(t => t.g > 0).sort((a, b) => b.pts - a.pts || b.w - a.w);
+    const maxT = Math.max(1, ...teams.map(t => t.pts));
+    if (!teams.length) tw.append(h('p', { class: 'muted', text: '팀 경기를 하면 팀 색깔별로 점수가 쌓여요' }));
+    teams.forEach((t, k) => tw.append(h('div', { class: 'mbTeam', style: `--c:${TEAM_COLORS[t.i]}` },
+      h('b', { class: 'rk', text: ['🥇', '🥈', '🥉', '4'][k] }), h('span', { class: 'tn', text: TEAM_NAMES[t.i] }),
+      h('div', { class: 'bar' }, h('i', { style: `width:${Math.round(t.pts / maxT * 100)}%` })),
+      h('b', { class: 'pt', text: `${t.pts}점` }), h('small', { text: `${t.w}승 / ${t.g}경기` }))));
+    tw.append(h('p', { class: 'mbNote', text: '팀 점수는 팀 색깔별로 쌓여요. 팀 구성을 “✋ 선생님이 직접”으로 정해 두면 하루 종일 같은 팀으로 겨룰 수 있어요.' }));
+    // 개인 순위
+    const iw = h('div', { class: 'mbInd' }, h('h3', { text: '🙋 개인 순위' }));
+    const tbl = h('div', { class: 'mbTable' });
+    tbl.append(h('div', { class: 'mbRow hd' }, h('span', { text: '순위' }), h('span', { text: '이름' }), h('span', { text: '🥇' }), h('span', { text: '🥈' }), h('span', { text: '🥉' }), h('span', { text: '승' }), h('span', { text: '⭐' }), h('span', { text: '점수' })));
+    let prev = null, rk = 0;
+    tallyRank().forEach((r, i) => {
+      if (!prev || tallyKey(prev) !== tallyKey(r)) rk = i + 1; prev = r; // 점수·메달·승·MVP가 모두 같을 때만 공동 순위
+      tbl.append(h('div', { class: 'mbRow' + (rk <= 3 ? ' top' : '') }, h('b', { text: rk <= 3 ? ['🥇', '🥈', '🥉'][rk - 1] : rk }), h('span', { class: 'nm', text: r.name }), h('span', { text: r.g || '' }), h('span', { text: r.s || '' }), h('span', { text: r.b || '' }), h('span', { text: r.w || '' }), h('span', { text: r.mvp || '' }), h('b', { text: r.pts })));
+    });
+    iw.append(tbl);
+    body.append(tw, iw);
+    card.append(body);
+    card.append(h('p', { class: 'mbLegend', text: `점수: 참가 +${PTS.join} · 달리기·수영 🥇+${PTS.gold} 🥈+${PTS.silver} 🥉+${PTS.bronze} · 팀 경기 승리 +${PTS.win} (무승부 +${PTS.draw}) · 이어달리기 1~3등 팀 +3/+2/+1 · 경기 MVP ⭐+${PTS.mvp}` }));
+    const awBtn = h('button', { class: 'big', text: '🎉 종합 시상식', onclick: () => { close(); startAwards(); } });
+    awBtn.disabled = !tally.games.length;
+    card.append(h('div', { class: 'btns' }, awBtn,
+      h('button', { class: 'big alt', text: '🧹 점수 초기화', onclick: () => { if (confirm('종합 메달판 점수를 모두 지울까요? (되돌릴 수 없어요)')) { tally = newTally(); saveTally(); showMedalBoard(); } } })));
+    ov.append(card);
+    ov.addEventListener('click', e => { if (e.target === ov) close(); });
+    document.body.append(ov);
+  }
+  // 🎉 종합 시상식: 개인 1·2·3위가 세화 운동장 시상대에 (지금 접속한 친구만)
+  function startAwards() {
+    if (sim) return;
+    const byName = new Map([...players.values()].map(p => [p.name, p.id]));
+    const rank = tallyRank();
+    const ids = [0, 1, 2].map(i => rank[i] && byName.get(rank[i].name) || null);
+    const teams = tally.T.map((t, i) => ({ ...t, i })).filter(t => t.g > 0).sort((a, b) => b.pts - a.pts || b.w - a.w);
+    const champ = teams[0] && (!teams[1] || teams[0].pts > teams[1].pts) ? teams[0].i : -1;
+    $('#lobbyPanel').classList.add('hidden'); $('#toLobby').classList.remove('hidden');
+    sfx.init(); bgm.duck(9000);
+    stage.buildAwards(ids, champ >= 0 ? `🏆 종합 우승 ${TEAM_NAMES[champ]}!` : '🏆 오늘의 종합 시상식');
+    stage.onPodiumEnd = () => setTimeout(() => {
+      const box = $('#result'); box.innerHTML = '';
+      const card = h('div', { class: 'card' });
+      card.append(h('h2', { text: champ >= 0 ? `🏆 종합 우승 ${TEAM_NAMES[champ]}!` : '🏆 오늘의 종합 순위' }));
+      if (teams.length) card.append(h('p', { class: 'muted', text: teams.map(t => `${TEAM_NAMES[t.i]} ${t.pts}점`).join(' · ') }));
+      rank.slice(0, 10).forEach((r, i) => card.append(h('div', { class: 'rrow', style: `--c:${i < 3 ? '#fde047' : '#475569'}` }, h('b', { text: ['🥇', '🥈', '🥉'][i] || (i + 1) + '위' }), h('span', { text: r.name }), h('small', { text: `${r.pts}점 · 🥇${r.g} 🥈${r.s} 🥉${r.b} · ${r.w}승${r.mvp ? ' · ⭐' + r.mvp : ''}` }))));
+      card.append(h('div', { class: 'btns' }, h('button', { class: 'big alt', text: '🏠 로비로', onclick: toLobby })));
+      box.append(card); box.classList.remove('hidden');
+    }, 500);
+  }
+
   function showResult() {
     if (!sim || overShown) return;
     overShown = true;
+    const gained = recordGame(sim);
     const box = $('#result');
     box.innerHTML = '';
     const card = h('div', { class: 'card' });
@@ -5643,8 +5809,10 @@ async function startHost() {
       }
     }
     const again = sim.type;
+    if (gained) card.append(h('p', { class: 'tallyNote', text: `🏆 종합 메달판에 점수가 쌓였어요 · 지금 1위 ${gained}` }));
     card.append(h('div', { class: 'btns' },
       h('button', { class: 'big', text: '🔁 한 판 더!', onclick: () => startGame(again) }),
+      h('button', { class: 'big alt', text: '🏆 종합 메달판', onclick: () => showMedalBoard() }),
       h('button', { class: 'big alt', text: '🏠 로비로', onclick: toLobby })));
     box.append(card);
     box.classList.remove('hidden');
@@ -6042,6 +6210,7 @@ function startController(code) {
     view.append(
       h('div', { class: 'badge', text: '✅ 참가 완료! 내 캐릭터를 꾸며 봐요' }),
       h('h1', { id: 'myName' }),
+      h('div', { id: 'myScore', class: 'myScore hidden' }),
       L.svg,
       sec('유니폼 색', opt('u', LOOK.uni, swatch)),
       numBox,
@@ -6061,6 +6230,8 @@ function startController(code) {
   }
   function updLobby(s) {
     const n = $('#myName', view); if (n) n.textContent = s.name;
+    const sc = $('#myScore', view);
+    if (sc) { sc.classList.toggle('hidden', !s.tp); if (s.tp) sc.textContent = `🏆 종합 ${s.tp}점 · ${s.rk}위${s.md && (s.md[0] + s.md[1] + s.md[2]) ? `  🥇${s.md[0]} 🥈${s.md[1]} 🥉${s.md[2]}` : ''}`; }
     if (s.num && s.num !== autoNum) { autoNum = s.num; drawLook(); }
   }
 
