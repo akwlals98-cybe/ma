@@ -4593,26 +4593,30 @@ class Stage {
   }
   makeYeti() { // ❄️ 예은쌤 펫 '예티': 하얀 털뭉치 몸 + 하늘색 얼굴 + 작은 뿔 + 털 많은 팔다리 (우리만의 예티)
     const T = this.T, g = new T.Group(), body = new T.Group(); g.add(body);
-    const fur = this.cachedMat('yetiFur', '#f8fafc'), pad = this.cachedMat('yetiPad', '#a5c8e4'), horn = this.cachedMat('yetiHorn', '#e7d8b8');
+    const fur = (() => { const m = this.cachedMat('yetiFur', '#ffffff'); m.emissive && m.emissive.set('#dbe4ee'); m.emissiveIntensity = 0.18; return m; })(), pad = this.cachedMat('yetiPad', '#a5c8e4'), horn = this.cachedMat('yetiHorn2', '#d2a86e');
     const sp = new T.SphereGeometry(1, 18, 14);
     const add = (m, sx, sy, sz, x, y, z, par = body) => { const o = new T.Mesh(sp, m); o.scale.set(sx, sy, sz); o.position.set(x, y, z); o.castShadow = true; par.add(o); return o; };
-    add(fur, 0.3, 0.34, 0.28, 0, 0.42, 0);                                   // 동글동글 몸통+머리 한 덩어리
-    for (let k = 0; k < 10; k++) { const a = k / 10 * Math.PI * 2; add(fur, 0.09, 0.09, 0.09, Math.sin(a) * 0.27, 0.22 + (k % 2) * 0.05, Math.cos(a) * 0.24); } // 아랫단 복슬복슬 털
-    for (const [x, y] of [[-0.07, 0.75], [0.03, 0.78], [0.1, 0.74]]) add(fur, 0.07, 0.08, 0.07, x, y, 0.02); // 정수리 털뭉치
-    for (const sd of [-1, 1]) { const h = new T.Mesh(new T.ConeGeometry(0.045, 0.13, 10), horn); h.position.set(sd * 0.17, 0.72, 0); h.rotation.z = -sd * 0.5; body.add(h); } // 작은 뿔
+    const bx = new T.BoxGeometry(1, 1, 1);
+    const box = (m, sx, sy, sz, x, y, z, par = body, rz = 0) => { const o = new T.Mesh(bx, m); o.scale.set(sx, sy, sz); o.position.set(x, y, z); o.rotation.z = rz; o.castShadow = true; par.add(o); return o; };
+    box(fur, 0.58, 0.6, 0.5, 0, 0.47, 0);                                     // 네모난 몸통+머리 한 덩어리
+    box(fur, 0.5, 0.12, 0.44, 0, 0.8, 0);                                     // 각진 정수리
+    for (let k = 0; k < 6; k++) box(fur, 0.11, 0.1, 0.52, -0.25 + k * 0.1, 0.17 + (k % 2) * 0.03, 0, body, (k % 2 ? 1 : -1) * 0.3); // 아랫단 삐죽 털 (각진 술)
+    for (const sd of [-1, 1]) for (let k = 0; k < 3; k++) box(fur, 0.08, 0.12, 0.4, sd * 0.31, 0.32 + k * 0.17, 0, body, sd * (0.4 + k * 0.1)); // 옆구리 털 결
+    for (const [x, rz] of [[-0.12, 0.5], [0.0, -0.2], [0.12, -0.6]]) box(fur, 0.1, 0.1, 0.1, x, 0.89, 0.02, body, rz); // 정수리 털 삐침
+    for (const sd of [-1, 1]) { const h = new T.Mesh(new T.ConeGeometry(0.07, 0.24, 4), horn); h.position.set(sd * 0.27, 0.98, 0.08); h.rotation.z = -sd * 0.4; h.castShadow = true; body.add(h); } // 각진 뿔 두 개
     // 얼굴: 하늘색 판 위에 눈·볼·입을 그린 그림
     const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
-    x.fillStyle = '#d6e8f7'; x.beginPath(); x.ellipse(128, 128, 120, 104, 0, 0, Math.PI * 2); x.fill();
+    x.fillStyle = '#d6e8f7'; x.beginPath(); x.roundRect ? x.roundRect(8, 20, 240, 216, 28) : x.rect(8, 20, 240, 216); x.fill();
     x.fillStyle = '#1f2937'; for (const ex of [82, 174]) { x.beginPath(); x.ellipse(ex, 108, 15, 19, 0, 0, Math.PI * 2); x.fill(); x.fillStyle = '#fff'; x.beginPath(); x.arc(ex + 5, 100, 6, 0, 7); x.fill(); x.fillStyle = '#1f2937'; }
     x.fillStyle = 'rgba(244,114,182,.55)'; for (const bx of [52, 204]) { x.beginPath(); x.ellipse(bx, 146, 20, 12, 0, 0, 7); x.fill(); }
     x.fillStyle = '#5b1220'; x.beginPath(); x.moveTo(84, 148); x.quadraticCurveTo(128, 232, 172, 148); x.quadraticCurveTo(128, 162, 84, 148); x.fill(); // 크게 웃는 입
     x.fillStyle = '#f472b6'; x.beginPath(); x.ellipse(128, 190, 24, 12, 0, 0, 7); x.fill(); // 혀
     const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace;
-    const face = new T.Mesh(new T.CircleGeometry(0.22, 32), new T.MeshBasicMaterial({ map: tex, transparent: true })); face.position.set(0, 0.5, 0.272); face.rotation.x = -0.05; body.add(face);
+    const face = new T.Mesh(new T.PlaneGeometry(0.46, 0.44), new T.MeshBasicMaterial({ map: tex, transparent: true })); face.position.set(0, 0.52, 0.252); face.rotation.x = -0.05; body.add(face);
     const arms = [];
-    for (const sd of [-1, 1]) { const sh = new T.Group(); sh.position.set(sd * 0.27, 0.5, 0.02); body.add(sh); add(fur, 0.09, 0.17, 0.09, 0, -0.12, 0, sh); add(pad, 0.065, 0.06, 0.065, 0, -0.27, 0.01, sh); sh.rotation.z = sd * 0.35; arms.push(sh); } // 털 팔 + 하늘색 손
+    for (const sd of [-1, 1]) { const sh = new T.Group(); sh.position.set(sd * 0.34, 0.6, 0.02); body.add(sh); box(fur, 0.15, 0.3, 0.15, 0, -0.13, 0, sh); box(pad, 0.12, 0.08, 0.12, 0, -0.31, 0.01, sh); sh.rotation.z = sd * 0.35; arms.push(sh); } // 털 팔 + 하늘색 손
     const feet = [];
-    for (const sd of [-1, 1]) { const f = add(pad, 0.1, 0.06, 0.13, sd * 0.12, 0.05, 0.04, g); feet.push(f); }      // 하늘색 발바닥
+    for (const sd of [-1, 1]) { box(fur, 0.17, 0.14, 0.2, sd * 0.14, 0.11, 0.0, g); const f = box(pad, 0.19, 0.06, 0.23, sd * 0.14, 0.03, 0.02, g); feet.push(f); }      // 하늘색 발바닥
     g.userData = { body, arms, feet, vx: 0, vz: 0 };
     g.scale.setScalar(1.05);
     return g;
@@ -4781,7 +4785,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1214-2352';
+const BUILD = '1214-2357';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
