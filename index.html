@@ -2636,15 +2636,7 @@ class Stage {
     this.mode = 'lobby';
     const T = this.T;
     this.buildSehwaField(); // 대기실도 세화 운동장 (스탠드 관중 + 학교 건물)
-    // 운동장 가운데 둥근 단상 (학생들이 서는 자리)
-    const disc = new T.Mesh(new T.CylinderGeometry(7, 7.3, 0.3, 48), new T.MeshStandardMaterial({ color: '#2a4b9b', roughness: 0.7 }));
-    disc.position.y = 0.15; disc.receiveShadow = true;
-    this.env.add(disc);
-    const top = new T.Mesh(new T.CircleGeometry(6.5, 48), new T.MeshStandardMaterial({ color: '#3b5fb8', roughness: 0.75 }));
-    top.rotation.x = -Math.PI / 2; top.position.y = 0.305; top.receiveShadow = true; this.env.add(top);
-    const ringM = new T.Mesh(new T.RingGeometry(6.5, 6.8, 64), new T.MeshBasicMaterial({ color: '#ffffff' }));
-    ringM.rotation.x = -Math.PI / 2; ringM.position.y = 0.31;
-    this.env.add(ringM);
+    // 단상 없이 잔디 축구장 위에 바로 (센터서클 앞)
   }
 
   buildRelay(sim) {
@@ -4144,7 +4136,7 @@ class Stage {
         this.lobbyRisers = [];
         for (let rw = 1; rw < maxRows; rw++) {
           const m = new this.T.Mesh(new this.T.BoxGeometry(totalW + 1.6, rw * RISE, SZ), this.cachedMat('riser' + (rw % 2), rw % 2 ? '#e2e8f0' : '#cbd5e1'));
-          m.position.set(0, rw * RISE / 2 + 0.3, 1.5 - rw * SZ); m.receiveShadow = true; m.castShadow = true;
+          m.position.set(0, rw * RISE / 2, 1.5 - rw * SZ); m.receiveShadow = true; m.castShadow = true;
           this.env.add(m); this.lobbyRisers.push(m);
         }
       }
@@ -4687,7 +4679,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1214-2310';
+const BUILD = '1214-2313';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
