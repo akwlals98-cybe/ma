@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#0f172a">
-<title>우리 반 3D 체육대회</title>
+<title>SEHWA OLYMPIC · 세화여고 3D 체육대회</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" media="print" onload="this.media='all'">
 <style>
@@ -435,6 +435,11 @@ body.practice .sprintHud{display:none}
 #lobbyPanel .rules{font-size:clamp(12px,1.5vh,14px);padding:8px 10px;line-height:1.45}
 #lobbyPanel .big{font-size:clamp(16px,2.2vh,22px);padding:1.1vh 12px}
 #lobbyPanel .hint{font-size:11px}
+/* 🏅 SEHWA OLYMPIC 제목 */
+.olyTitle{display:block;font-weight:900;letter-spacing:1px;background:linear-gradient(90deg,#60a5fa,#facc15 55%,#f472b6);-webkit-background-clip:text;background-clip:text;color:transparent}
+.olySub{display:block;font-size:.5em;font-weight:700;color:#cbd5e1;letter-spacing:0;margin-top:2px}
+.landing .olySub,.joinView .olySub{font-size:clamp(15px,2.2vh,20px);margin:-6px 0 6px}
+#lobbyPanel>.qrCard h1 .olySub{font-size:clamp(11px,1.5vh,14px)}
 </style>
 </head>
 <body>
@@ -3151,7 +3156,7 @@ class Stage {
     mk(22, 10, 10, -FX - 16, -FZ - 18);    // 서쪽 낮은 건물
     const sign = this.textSprite('世和 세화여자고등학교', { size: 72, scale: 2.2, bg: '#1e3a8a', color: '#ffffff' });
     sign.position.set(0, 13.2, -FZ - 11.6); this.env.add(sign);
-    const ban = this.textSprite('🎉 SEHWA 체육대회 🎉', { size: 64, scale: 1.6, bg: '#2a4b9b', color: '#facc15' });
+    const ban = this.textSprite('🏅 SEHWA OLYMPIC 🏅', { size: 64, scale: 1.6, bg: '#2a4b9b', color: '#facc15' });
     ban.position.set(0, 6.6, -FZ - 10.6); this.env.add(ban);
     // 남쪽·서쪽 키 큰 나무 줄
     const trunkM = this.cachedMat('trunk2', '#7c4a2a'), leafM = this.cachedMat('leaf2', '#2f6b3a');
@@ -4566,7 +4571,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1214-1154';
+const BUILD = '1214-1207';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -4764,8 +4769,9 @@ function showLanding() {
   app.innerHTML = '';
   const codeIn = h('input', { class: 'inp', maxlength: '5', placeholder: '방 코드 5자리', autocapitalize: 'characters' });
   app.append(h('div', { class: 'landing' },
-    h('div', { class: 'logo', text: '🏃🏐' }),
-    h('h1', { text: '우리 반 3D 체육대회' }),
+    h('div', { class: 'logo', text: '🏅🏃🏐' }),
+    h('h1', { class: 'olyTitle', text: 'SEHWA OLYMPIC' }),
+    h('div', { class: 'olySub', text: '세화여고 3D 체육대회' }),
     h('p', { class: 'muted', text: '선생님은 교실 화면에서, 학생은 폰으로 QR을 찍어 참가해요.' }),
     h('button', { class: 'big', text: '🖥️ 선생님 화면으로 시작', onclick: () => { sfx.init(); startHost(); } }),
     h('div', { class: 'or', text: '학생이라면' }),
@@ -4965,7 +4971,7 @@ async function startHost() {
     <div id="stage"></div>
     <div id="lobbyPanel">
       <div class="qrCard">
-        <h1>우리 반 3D 체육대회</h1>
+        <h1><span class="olyTitle">SEHWA OLYMPIC</span><small class="olySub">세화여고 3D 체육대회</small></h1>
         <div class="qrBox"><img id="qr" alt="참가 QR 코드"><div id="qrWait">연결 준비 중…</div></div>
         <div class="code">방 코드 <b id="code">-----</b></div>
         <div id="url" class="url"></div>
@@ -6111,8 +6117,9 @@ function startController(code) {
   const codeIn = h('input', { class: 'inp', maxlength: '5', placeholder: '방 코드 5자리', value: code, autocapitalize: 'characters' });
   const joinBtn = h('button', { class: 'big', text: '참가하기 ▶' });
   const joinView = h('div', { class: 'joinView' },
-    h('div', { class: 'logo', text: '🏃🏐' }),
-    h('h1', { text: '3D 체육대회 참가' }),
+    h('div', { class: 'logo', text: '🏅' }),
+    h('h1', { class: 'olyTitle', text: 'SEHWA OLYMPIC' }),
+    h('div', { class: 'olySub', text: '참가하기' }),
     code ? null : codeIn,
     nameIn, joinBtn,
     h('p', { class: 'muted', text: '참가하면 교실 화면에 내 캐릭터가 나타나요' }));
