@@ -510,7 +510,8 @@ function drawBangs(x, W, H, hs, col) {
 // 얼굴 그리기 (만화풍 큰 눈 · 굵은 눈썹 · 표정). W×H 캔버스, 배경은 투명
 function drawFace(x, W, H, lk, skin) {
   const ex = lk.ex, S = W / 512;
-  const eyeY = H * 0.575, eyeDX = W * 0.15, rx = 38 * S, ry = (ex === 2 ? 54 : 50) * S;
+  const sharp = !!lk.sharp; // 매서운 눈: 가늘고 길게, 안쪽 눈꺼풀이 살짝 내려옴
+  const eyeY = H * 0.575, eyeDX = W * 0.15, rx = (sharp ? 42 : 38) * S, ry = (sharp ? 33 : ex === 2 ? 54 : 50) * S;
   const brows = [];
   x.lineCap = 'round'; x.lineJoin = 'round';
   // 볼터치
@@ -518,7 +519,7 @@ function drawFace(x, W, H, lk, skin) {
   for (const s of [-1, 1]) { x.beginPath(); x.ellipse(W / 2 + s * W * 0.215, H * 0.75, 26 * S, 13 * S, 0, 0, Math.PI * 2); x.fill(); }
   for (const s of [-1, 1]) {
     const cx = W / 2 + s * eyeDX, cy = eyeY;
-    const squint = ex === 1 ? 0.3 : ex === 3 ? 0.42 : 0; // 위 눈꺼풀 내려오기
+    const squint = sharp ? 0.24 : ex === 1 ? 0.3 : ex === 3 ? 0.42 : 0; // 위 눈꺼풀 내려오기
     // 흰자 (아몬드)
     x.save();
     x.beginPath();
@@ -529,7 +530,7 @@ function drawFace(x, W, H, lk, skin) {
     x.fillStyle = '#ffffff'; x.fill();
     x.clip();
     // 눈동자 + 동공 + 반짝임
-    const ir = ex === 2 ? rx * 0.62 : rx * 0.86, iy = cy + ry * 0.12, ix = cx + s * rx * (ex === 1 || ex === 3 ? -0.12 : 0.05);
+    const ir = sharp ? rx * 0.62 : ex === 2 ? rx * 0.62 : rx * 0.86, iy = cy + ry * 0.12, ix = cx + s * rx * (ex === 1 || ex === 3 ? -0.12 : 0.05);
     const g = x.createRadialGradient(ix, iy - ir * 0.4, ir * 0.1, ix, iy, ir);
     g.addColorStop(0, '#8a5a2b'); g.addColorStop(0.65, '#4a2a12'); g.addColorStop(1, '#1f1007');
     x.fillStyle = g; x.beginPath(); x.ellipse(ix, iy, ir, ir * 1.12, 0, 0, Math.PI * 2); x.fill();
@@ -566,8 +567,8 @@ function drawFace(x, W, H, lk, skin) {
     brows.push(() => {
     // 눈썹 (굵은 붓 터치) — 앞머리 위에 그림
     x.fillStyle = '#140a04';
-    const by = ex === 2 ? cy - ry * 1.75 : cy - ry * 1.38;
-    const tilt = ex === 1 ? 0.5 : ex === 3 ? 0.62 : ex === 2 ? -0.15 : -0.08; // +: 안쪽이 내려감
+    const by = sharp ? cy - ry * 1.85 : ex === 2 ? cy - ry * 1.75 : cy - ry * 1.38;
+    const tilt = sharp ? 0.42 : ex === 1 ? 0.5 : ex === 3 ? 0.62 : ex === 2 ? -0.15 : -0.08; // +: 안쪽이 내려감
     const iX = cx - s * rx * 1.05, oX = cx + s * rx * 1.2;
     const iY = by + tilt * ry * 0.9, oY = by - tilt * ry * 0.45;
     const th = 13 * S;
@@ -2339,7 +2340,7 @@ class Stage {
     if (u.faceMesh) { if (!u.faceM0) u.faceM0 = u.faceMesh.material; u.faceMesh.material = on ? this.faceMat(Object.assign({}, u.look, { hs: 3 })) : u.faceM0; }
   }
   faceMat(look) {
-    const key = [look.ex, look.eb, look.sk, look.hs, look.hc].join('|');
+    const key = [look.ex, look.eb, look.sk, look.hs, look.hc, look.sharp ? 1 : 0].join('|');
     this._fm = this._fm || {};
     if (!this._fm[key]) {
       const c = document.createElement('canvas'); c.width = 512; c.height = 320;
@@ -3640,6 +3641,7 @@ class Stage {
   dressCoach(av, C) {
     const T = this.T, G = this.geo, u = av.userData;
     u.coach = true;
+    if (u.faceMesh) u.faceMesh.material = this.faceMat(Object.assign({}, cleanLook(C.look), { sharp: 1 })); // 선생님들은 매서운 눈
     const skin = this.cachedMat('skin' + C.look.sk, LOOK.skin[C.look.sk]);
     const hairM = this.cachedMat('hair' + C.look.hc, LOOK.hair[C.look.hc]);
     if (C.hair !== 'cap') { u.capG.visible = false; u.hairG.visible = false; }
@@ -4532,7 +4534,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1214-1135';
+const BUILD = '1214-1137';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
