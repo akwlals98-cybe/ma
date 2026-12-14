@@ -414,6 +414,27 @@ body.practice .sprintHud{display:none}
 @media (max-width:900px){#medalBoard .mbBody{grid-template-columns:1fr}}
 #medalBoard .mbCard>*{flex-shrink:0}
 #medalBoard .mbTable{max-height:48vh}
+/* 로비: QR + 참가자/설정을 오른쪽 한 줄로 작게 모음 → 왼쪽·가운데는 캐릭터 무대 */
+#lobbyPanel{inset:58px 1.4vw 2vh auto;width:clamp(330px,29vw,470px);display:flex;flex-direction:column;gap:1.2vh}
+#lobbyPanel>.qrCard,#lobbyPanel>.side{grid-column:auto}
+#lobbyPanel>.qrCard{flex:none;display:grid;grid-template-columns:auto 1fr;grid-template-areas:"qr h" "qr code" "qr url" "qr net";align-items:center;justify-items:start;text-align:left;gap:.4vh 14px;padding:1.4vh 1.2vw}
+#lobbyPanel>.qrCard h1{grid-area:h;font-size:clamp(16px,2.3vh,26px);line-height:1.2}
+#lobbyPanel>.qrCard .qrBox{grid-area:qr;width:clamp(120px,21vh,210px);padding:6px;border-radius:12px}
+#lobbyPanel>.qrCard .code{grid-area:code;font-size:clamp(14px,1.9vh,20px)}
+#lobbyPanel>.qrCard .code b{letter-spacing:3px;margin-left:4px}
+#lobbyPanel>.qrCard .url{grid-area:url;font-size:11px}
+#lobbyPanel>.qrCard .net{grid-area:net;font-size:12px}
+#lobbyPanel>.side{flex:1;min-height:0;overflow:auto;padding:1.4vh 1.1vw;gap:1vh}
+#lobbyPanel .listHead{font-size:clamp(15px,2vh,20px)}
+#lobbyPanel .plist{min-height:8vh;max-height:20vh;flex:none;gap:5px}
+#lobbyPanel .chip{font-size:clamp(12px,1.55vh,16px);padding:5px 10px;gap:6px}
+#lobbyPanel .seg{padding:4px}
+#lobbyPanel .seg span{padding:0 6px;font-size:13px}
+#lobbyPanel .seg button{padding:7px 6px;font-size:clamp(12px,1.6vh,16px)}
+#lobbyPanel #gameSeg button{padding:7px 4px}
+#lobbyPanel .rules{font-size:clamp(12px,1.5vh,14px);padding:8px 10px;line-height:1.45}
+#lobbyPanel .big{font-size:clamp(16px,2.2vh,22px);padding:1.1vh 12px}
+#lobbyPanel .hint{font-size:11px}
 </style>
 </head>
 <body>
@@ -438,7 +459,7 @@ const LOOK = {
 // 🧑‍🏫 심판 선생님 캐릭터 3명 (경기장을 돌아다니며 심판)
 //  kit: 'bball' 세화 농구 유니폼 / 'black' 검은 반팔 + 검은 바지 · hair: 머리 모양 · extra: 안경·헤어밴드
 const COACHES = [
-  { id: 'ai:coach1', name: '🏀 마지민T 🏀', num: 14, kit: 'bball', hair: 'fringe', look: { u: 0, n: 14, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 3, gl: 0, wb: 2, sh: 0, bn: 0 } },
+  { id: 'ai:coach1', name: '🏀 마지민T 🏀', num: 14, kit: 'bball', hair: 'neat', look: { u: 0, n: 14, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 3, gl: 0, wb: 2, sh: 0, bn: 0 } },
   { id: 'ai:coach2', name: '⚽ 이광영T ⚽', num: 10, kit: 'soccer', hair: 'band', glasses: true, look: { u: 0, n: 10, g: 0, eb: 1, ex: 0, sk: 1, hc: 0, hs: 3, gl: 0, wb: 0, sh: 0, bn: 0 } },
   { id: 'ai:coach3', name: '⚾ 강시원T ⚾', num: 1, kit: 'baseball', hair: 'cap', look: { u: 0, n: 1, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 0, gl: 2, wb: 1, sh: 0, bn: 0 } }
 ];
@@ -3650,7 +3671,8 @@ class Stage {
     if (C.hair !== 'cap') {
     const hair = new T.Mesh(G.cap, hairM);
     hair.position.set(0, 0.01, 0); hair.rotation.x = C.hair === 'band' ? -0.05 : 0.1; hair.scale.set(1.05, C.hair === 'band' ? 1.12 : 1.03, 1.07); u.head.add(hair);
-    const back = new T.Mesh(G.cap, hairM); back.rotation.x = -1.2; back.position.set(0, -0.02, -0.02); back.scale.set(1.04, 0.85, 1.03); u.head.add(back); // 뒷머리
+    const backG = G.hairBackShell || (G.hairBackShell = new T.SphereGeometry(0.416, 24, 16, Math.PI, Math.PI, 0, Math.PI * 0.8));
+    const back = new T.Mesh(backG, hairM); back.scale.set(1.03, 1.0, 1.05); u.head.add(back); // 뒤통수 전체를 덮는 뒷머리 (목덜미까지)
     }
     if (C.hair !== 'band' && C.hair !== 'cap') {
       const fG = G.fringe || (G.fringe = new T.SphereGeometry(1, 10, 8));
@@ -4008,8 +4030,8 @@ class Stage {
       }
       // 정면에서 살짝 위: 꾸민 얼굴·유니폼이 잘 보이게
       const hgt = (maxRows - 1) * RISE;
-      const d = (3 + span * 1.35) * (gs.length > 2 ? 1.12 : 1);
-      const sh = d * 0.06; // 화면에서 살짝 왼쪽(가운데 빈 칸)에 오도록
+      const d = (3 + span * 1.35) * (gs.length > 2 ? 1.12 : 1) * 0.9; // 설정 창이 작아진 만큼 조금 더 가까이
+      const sh = d * 0.24; // 설정 창이 오른쪽에 모여 있으니 캐릭터들은 화면 왼쪽~가운데에
       const cz = 1.5 - (maxRows - 1) * SZ / 2;
       if (this.camOverride) this.setCam(...this.camOverride);
       else this.setCam(sh, 1.7 + hgt * 0.6 + d * 0.14, cz + d, sh, 1.15 + hgt * 0.5, cz);
@@ -4543,7 +4565,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1214-1142';
+const BUILD = '1214-1149';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
