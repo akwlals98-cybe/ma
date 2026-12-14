@@ -3146,12 +3146,12 @@ class Stage {
     const T = this.T;
     const counts = sim.teams.map(tm => tm.members ? tm.members.length : tm.n || 1);
     const lay = this.jrLayout(counts);
-    this.box(lay.W + 14, 0.06, 16, '#d9a066', 0, 0.03, 0); // 운동장 흙바닥
+    this.buildSehwaField(); // 줄다리기와 같은 세화 운동장 (잔디 + 스탠드 관중 + 학교 건물)
     const N = 64;
     const ropes = [];
     lay.teams.forEach((l, ti) => {
-      this.box(l.L + 1.2, 0.045, 3.6, ti === 0 ? '#e9b78c' : '#c9b3a0', l.cx, 0.05, 0);
-      this.box(l.L + 1.2, 0.07, 0.08, TEAM_COLORS[ti], l.cx, 0.07, 1.8); this.box(l.L + 1.2, 0.07, 0.08, TEAM_COLORS[ti], l.cx, 0.07, -1.8);
+      this.box(l.L + 1.2, 0.045, 3.6, ti === 0 ? '#e9b78c' : '#c9b3a0', l.cx, 0.07, 0);
+      this.box(l.L + 1.2, 0.07, 0.08, TEAM_COLORS[ti], l.cx, 0.09, 1.8); this.box(l.L + 1.2, 0.07, 0.08, TEAM_COLORS[ti], l.cx, 0.09, -1.8);
       const tag = this.textSprite(TEAM_NAMES[ti], { size: 56, scale: 0.75, bg: TEAM_COLORS[ti] }); tag.position.set(l.cx, 0.6, 2.6); this.env.add(tag);
       const mesh = new T.InstancedMesh(this.geo.jrBead || (this.geo.jrBead = new T.SphereGeometry(0.075, 8, 6)), this.cachedMat('jrRope' + ti, ti === 0 ? '#facc15' : '#f8fafc'), N);
       mesh.castShadow = true; mesh.frustumCulled = false; this.env.add(mesh);
@@ -3163,7 +3163,7 @@ class Stage {
     const J = this.jr; if (!J) return;
     const T = this.T, m4 = this._m4 || (this._m4 = new T.Matrix4());
     const S = this.puppetSnap;
-    this.setCam(0, 2.8 + J.lay.W * 0.13, 4.5 + J.lay.W * 0.52, 0, 1.25, 0);
+    this.setCam(0, 2.4 + J.lay.W * 0.11, 5 + J.lay.W * 0.55, 0, 1.9, -2); // 낮은 각도: 뒤로 스탠드 관중과 학교 건물
     J.lay.teams.forEach((l, ti) => {
       let ph, info;
       if (sim) {
@@ -4347,7 +4347,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1214-1004';
+const BUILD = '1214-1050';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -5551,6 +5551,7 @@ async function startHost() {
         case 'yc': sfx.tone(392, 0.12, 'square', 0.1); sfx.tone(523, 0.18, 'square', 0.1, 0.13); bbMsg = '영차!'; bbMsgT = 0.6; break;
         case 'jturn': sfx.whistle(); break;
         case 'jhit': {
+          if (e.n >= 5) stage.hype = Math.max(stage.hype || 0, 0.6 + Math.min(1.4, e.n / 20));
           sfx.step(0.9); sfx.tone(440 + Math.min(24, e.n) * 22, 0.07, 'triangle', 0.05);
           if (e.n % 10 === 0) { crowd.play('single'); bgm.duck(1500); bbMsg = `🔥 ${TEAM_NAMES[e.team]} ${e.n}회 돌파!`; bbMsgT = 1.6; stage.hype = Math.max(stage.hype || 0, 2); }
           else if (e.close) { bbMsg = `😮 아슬아슬! ${TEAM_NAMES[e.team]} ${e.n}회`; bbMsgT = 0.9; }
