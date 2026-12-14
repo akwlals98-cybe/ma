@@ -435,6 +435,8 @@ const LOOK = {
   sh: [['#111827', '검정'], ['#f8fafc', '흰색'], ['#dc2626', '빨강'], ['#2563eb', '파랑'], ['#facc15', '노랑'], ['#16a34a', '초록'], ['#ec4899', '분홍']],         // 신발
   ex: ['😊 웃음', '😠 진지', '😮 놀람', '😤 이 악물기']
 };
+// 🏀 심판 선생님 캐릭터 (스포츠클럽 농구 담당): 검은 댄디컷, 웃는 얼굴, 검은 손목밴드, 검은 농구화
+const COACH = { look: { u: 0, n: 23, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 0, gl: 0, wb: 2, sh: 0, bn: 0 }, name: '🏀 농구쌤', num: 23 };
 // 팀 나누기: assign(Map id→팀번호)이 있으면 선생님이 짠 대로, 빈 사람은 인원이 적은 팀에
 function teamSplit(ids, n, assign) {
   const teams = Array.from({ length: n }, () => []);
@@ -2305,7 +2307,7 @@ class Stage {
   // 🏊 수영 경기: 모자 → 수모, 안경 → 수경 (다른 경기로 가면 원래대로)
   setSwimGear(av, on) {
     const u = av.userData; on = !!on;
-    if (u.swimGear === on || !u.capG) return;
+    if (u.swimGear === on || !u.capG || u.coach) return;
     u.swimGear = on;
     const T = this.T, G = this.geo;
     if (on && !u.swimG) {
@@ -2637,6 +2639,7 @@ class Stage {
     const T = this.T;
     const n = Math.max(1, sim.lanes || 6), L = sim.LEN || 50, LW = 2.0;
     const W = n * LW;
+    this.poolGeo = { L, W };
     this.sLaneZ = i => (i - (n - 1) / 2) * LW;
     this.sX = pos => -L / 2 + pos;
     this.sCamX = -L / 2;
@@ -2711,6 +2714,7 @@ class Stage {
     const T = this.T;
     const n = Math.max(1, sim.lanes), L = sim.LEN, LW = 1.4;
     const W = n * LW + 2;
+    this.trackGeo = { L, W };
     this.sLaneZ = i => (i - (n - 1) / 2) * LW;
     this.sX = pos => -L / 2 + pos;
     this.box(L + 24, 0.06, W, '#c8553d', 0, 0.03, 0);
@@ -3590,6 +3594,76 @@ class Stage {
     tt.position.set(P.x + 2.1, 4.15, 0); this.env.add(tt);
     this.pod = { ids, P, H, ZS, COL, t0: this.time, rev: [3.4, 2.2, 1.0], done: [false, false, false], medals: [], placed: false };
   }
+  // 🏀 심판 선생님 (스포츠클럽 농구 담당) — 세화 농구 유니폼, 맨머리, 검은 손목밴드, 목에 호루라기
+  coachSpot() {
+    const m = this.mode;
+    if (this.pod) { const P = this.pod.P; return { x: P.x + 0.3, z: -2.95, face: -Math.PI / 2 }; } // 시상대 옆에서 메달 걸어 주기
+    if (m === 'sprint' && this.trackGeo) { const { L, W } = this.trackGeo; return { x: -L / 2 - 1.3, z: W / 2 + 1.1, face: Math.PI }; } // 출발선 옆 스타터
+    if (m === 'swim' && this.poolGeo) { const { L, W } = this.poolGeo; return { x: -L / 2 - 2.4, z: W / 2 + 1.6, face: Math.PI }; }  // 출발대 옆
+    if (m === 'tug') return { x: 0, z: -2.7, face: 0 };   // 줄 가운데 뒤
+    if (m === 'jump') return { x: 0, z: -2.6, face: 0 };  // 두 팀 사이
+    return null;
+  }
+  coachDo(k, dir) { this.coachAct = { k, dir: dir || 0, t: this.time }; }
+  coachTargets(targets) {
+    const id = 'ai:coach';
+    const sp = this.coachOff ? null : this.coachSpot();
+    if (!sp) { if (this.avatars.has(id)) this.removeAvatar(id); return; }
+    if (!this.avatars.has(id)) { this.ensureAvatar(id, COACH.look, COACH.name, COACH.num, null); this.dressCoach(this.avatars.get(id)); }
+    const A = this.coachAct, age = A ? this.time - A.t : 99;
+    const act = !A ? '' : A.k === 'start' && age < 1.6 ? 'start' : A.k === 'whistle' && age < 1.3 ? 'whistle' : A.k === 'point' && age < 3 ? 'point' : A.k === 'cheer' && age < 3 ? 'cheer' : '';
+    targets.set(id, { x: sp.x, z: sp.z, y: 0, face: sp.face, run: 0, label: true, coach: act || 'idle', cdir: A ? A.dir : 0, hop: act === 'cheer', k: 1000 });
+  }
+  dressCoach(av) {
+    const T = this.T, G = this.geo, u = av.userData;
+    u.coach = true;
+    const blue = this.cachedMat('coachBlue', '#1f4aa0'), white = this.cachedMat('coachWhite', '#ffffff'), skin = this.cachedMat('skin' + COACH.look.sk, LOOK.skin[COACH.look.sk]);
+    // 맨머리: 모자 대신 검은 머리 (앞머리는 얼굴 그림에)
+    u.capG.visible = false;
+    const hair = new T.Mesh(G.cap, this.cachedMat('hair' + COACH.look.hc, LOOK.hair[COACH.look.hc]));
+    hair.position.set(0, 0.0, 0.0); hair.rotation.x = 0.32; hair.scale.set(1.05, 1.02, 1.07); u.head.add(hair); // 앞으로 숙여서 앞머리가 이마를 덮게
+    // 민소매 농구 유니폼: 몸통 무늬 교체, 소매 대신 맨팔, 파란 반바지 + 흰 양말
+    u.inner.traverse(o => { if (o.isMesh && o.geometry === G.torso) { o.material = new T.MeshStandardMaterial({ map: this.coachJerseyTex(), roughness: 0.55 }); this.mat._coachJersey = o.material; } });
+    for (const sh of u.arms) { sh.children[0].material = skin; sh.children[1].visible = false; }
+    for (const hip of u.legs) { hip.children[0].material = blue; hip.children[1].material = white; }
+    const wl = new T.Mesh(G.capBtn, this.cachedMat('whistle', '#cbd5e1')); wl.scale.set(0.8, 0.55, 1.1); wl.position.set(0.06, 0.95, 0.25); u.inner.add(wl); // 호루라기
+    const cord = new T.Mesh(new T.TorusGeometry(0.17, 0.008, 4, 20, Math.PI), this.cachedMat('cord', '#111827')); cord.position.set(0, 1.08, 0.12); cord.rotation.set(Math.PI / 2 + 0.6, 0, Math.PI); u.inner.add(cord);
+  }
+  coachJerseyTex() {
+    if (this._coachTex) return this._coachTex;
+    const T = this.T, W = 512, H = 256;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const x = c.getContext('2d');
+    const B = '#1f4aa0', Wh = '#ffffff';
+    x.fillStyle = B; x.fillRect(0, 0, W, H);
+    for (const cx of [W / 4, W * 3 / 4]) { x.fillStyle = Wh; x.fillRect(cx - 30, H * 0.2, 60, H); x.fillStyle = B; x.fillRect(cx - 6, H * 0.45, 12, H); } // 옆구리 흰 판넬
+    for (const fx of [0, W]) { x.fillStyle = Wh; x.beginPath(); x.moveTo(fx - 50, 0); x.lineTo(fx, H * 0.3); x.lineTo(fx + 50, 0); x.closePath(); x.fill(); x.fillStyle = '#475569'; x.beginPath(); x.moveTo(fx - 36, 0); x.lineTo(fx, H * 0.22); x.lineTo(fx + 36, 0); x.closePath(); x.fill(); } // 흰 V넥
+    x.fillStyle = Wh; x.fillRect(W / 2 - 40, 0, 80, 10); // 뒷목
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = Wh;
+    for (const fx of [0, W]) { x.font = 'italic 900 40px Pretendard, "Arial Black", sans-serif'; x.fillText('SEHWA', fx, H * 0.47); x.font = 'italic 900 58px Pretendard, "Arial Black", sans-serif'; x.fillText(String(COACH.num), fx, H * 0.7); }
+    // 가슴 교표 (책 + 世和)
+    const ex = W - 58, ey = H * 0.3;
+    x.beginPath(); x.arc(ex, ey, 17, 0, Math.PI * 2); x.fillStyle = Wh; x.fill();
+    x.beginPath(); x.arc(ex, ey, 14, 0, Math.PI * 2); x.fillStyle = B; x.fill();
+    x.fillStyle = Wh; x.fillRect(ex - 8, ey - 3, 16, 7); x.beginPath(); x.arc(ex, ey - 8, 3, 0, Math.PI * 2); x.fill();
+    const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 4;
+    this._coachTex = tex; return tex;
+  }
+  poseCoach(u, tg, lL, lR, aL, aR) { // aL = 몸의 -x쪽 팔(오른팔), aR = +x쪽 팔
+    u.inner.rotation.set(0, 0, 0);
+    lL.rotation.set(0, 0, 0.06); lR.rotation.set(0, 0, -0.06);
+    const b = Math.sin(this.time * 2.2) * 0.04;
+    if (tg.coach === 'whistle') { aL.rotation.set(-2.25, 0, 0.7); aR.rotation.set(0.2, 0, -0.15); }   // 오른손을 입으로: 호루라기 삑!
+    else if (tg.coach === 'point') {                                                                     // 이긴 쪽으로 팔을 쭉
+      if (tg.cdir < 0) { aL.rotation.set(-0.15, 0, -1.4); aR.rotation.set(0.15, 0, -0.12); }
+      else { aR.rotation.set(-0.15, 0, 1.4); aL.rotation.set(0.15, 0, 0.12); }
+    }
+    else if (tg.coach === 'start') { aL.rotation.set(-3.0, 0, -0.15); aR.rotation.set(0.2, 0, -0.15); } // 출발 신호: 오른팔 번쩍
+    else if (tg.coach === 'cheer') { aL.rotation.set(-2.9, 0, -0.35); aR.rotation.set(-2.9, 0, 0.35); }
+    else { aL.rotation.set(0.4 + b, 0, 0.15); aR.rotation.set(0.4 - b, 0, -0.15); }                      // 뒷짐
+  }
+
+
   // 🎉 종합 시상식: 세화 운동장 한가운데 시상대
   buildAwards(ids, title) {
     this.clearEnv();
@@ -3636,6 +3710,7 @@ class Stage {
     this.fwBurst(x, y, z, r === 0 ? 40 : 22, r === 0 ? ['#facc15', '#fde047', '#ffffff', '#f472b6'] : [D.COL[r], '#ffffff', '#60a5fa'], r === 0 ? 7 : 5);
     this.spawnRing(x, z, D.COL[r]);
     if (r === 0) {
+      this.coachDo('cheer');
       for (let i = 0; i < 8; i++) this.fwq.push({ at: this.time + 0.2 + i * 0.35, x: x + 8 + Math.random() * 6, y: 7 + Math.random() * 4, z: -9 + Math.random() * 18 });
       this.hype = 5;
     }
@@ -4091,6 +4166,7 @@ class Stage {
     }
 
     if (this.pod) this.podiumTargets(targets);
+    this.coachTargets(targets);
     // 소리용: 지금 뛰고 있는 정도 / 헤엄치는 정도의 합
     let rs = 0, ss = 0;
     for (const tg of targets.values()) { if (!tg || !tg.run) continue; if (tg.swim) ss += tg.run; else if (tg.run > 0.8) rs += tg.run; }
@@ -4164,13 +4240,14 @@ class Stage {
         if (u.label.material) { u.label.material.depthTest = lobbyLab; u.label.material.needsUpdate = true; }
         u.swLab = undefined;
       }
-      this.setSwimGear(av, this.mode === 'swim');
+      this.setSwimGear(av, this.mode === 'swim' && !u.coach);
       this.updIndicators(av, u, tg);
       const onMound = this.mode === 'baseball' && run < 0.5 && !tg.bat && Math.abs(av.position.x - BB_MOUND[0]) < 1.4 && Math.abs(av.position.z - BB_MOUND[1]) < 1.4;
       u.bat.visible = !!tg.bat;
       u.lefty = !!tg.lefty;
       this.setGlove(u, tg.bat ? 0 : (tg.glove || this.mode === 'lobby') ? (tg.lefty ? -1 : 1) : 0);
-      if (tg.bat) this.poseBatter(u, dt, lL, lR, aL, aR);
+      if (tg.coach) this.poseCoach(u, tg, lL, lR, aL, aR);
+      else if (tg.bat) this.poseBatter(u, dt, lL, lR, aL, aR);
       else if (onMound) this.posePitcher(u, dt, lL, lR, aL, aR);
       else if (this.mode === 'baseball' && tg.glove) this.poseFielder(u, tg, run, dt, lL, lR, aL, aR);
       else if (this.mode === 'tug' && tg.tug) this.poseTug(u, tg, lL, lR, aL, aR);
@@ -4374,7 +4451,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1214-1059';
+const BUILD = '1214-1116';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -5481,7 +5558,7 @@ async function startHost() {
     for (const e of evs) {
       switch (e.type) {
         case 'beep': sfx.beep(); bgm.duck(1300); break;
-        case 'go': if (sim.type === 'sprint' || sim.type === 'relay') sfx.pistol(); else sfx.go(); goFlash = 0.9; break;
+        case 'go': if (sim.type === 'sprint' || sim.type === 'relay') sfx.pistol(); else sfx.go(); goFlash = 0.9; stage.coachDo(sim.type === 'sprint' || sim.type === 'swim' ? 'start' : 'whistle'); break;
         case 'handoff': {
           sfx.pass();
           const pos = stage.avatarPos(e.to);
@@ -5587,13 +5664,15 @@ async function startHost() {
           break;
         }
         case 'jfail': {
-          sfx.clank(); bgm.duck(1500);
+          sfx.clank(); stage.coachDo('whistle'); bgm.duck(1500);
           const names = e.ids.map(id => players.get(id)?.name).filter(Boolean).slice(0, 3).join(', ');
           bbMsg = e.pr ? `🧪 연습 · ${TEAM_NAMES[e.team]} 걸렸다! 다시~` : `💥 ${TEAM_NAMES[e.team]} 걸렸다!${names ? ' (' + names + ')' : ''}`; bbMsgT = e.pr ? 1.2 : 2.2; break;
         }
         case 'jready': bbMsg = `${TEAM_NAMES[e.team]} ${e.tryN}번째 기회 준비!`; bbMsgT = 1.6; break;
         case 'jout': bbMsg = `${TEAM_NAMES[e.team]} 끝! 최고 ${e.best}회`; bbMsgT = 2; break;
-        case 'roundWin': {
+        case 'roundWin': stage.coachDo(e.team < 0 ? 'whistle' : 'point', e.team === 0 ? -1 : 1); // fallthrough 아님: 아래 블록 계속
+        // eslint-disable-next-line no-fallthrough
+        case '__roundWin': {
           sfx.whistle(); bgm.duck(2500);
           if (e.team >= 0) { crowd.play('double'); stage.hype = Math.max(stage.hype || 0, 3); bbMsg = `${e.round}판: ${TEAM_NAMES[e.team]} 승리!`; } else bbMsg = `${e.round}판: 무승부`;
           bbMsgT = 3.2; break;
