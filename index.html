@@ -439,8 +439,8 @@ const LOOK = {
 //  kit: 'bball' 세화 농구 유니폼 / 'black' 검은 반팔 + 검은 바지 · hair: 머리 모양 · extra: 안경·헤어밴드
 const COACHES = [
   { id: 'ai:coach1', name: '🏀 마지민T 🏀', num: 14, kit: 'bball', hair: 'fringe', look: { u: 0, n: 14, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 3, gl: 0, wb: 2, sh: 0, bn: 0 } },
-  { id: 'ai:coach2', name: '⚽ 이광영T ⚽', num: 0, kit: 'black', polo: true, hair: 'band', glasses: true, socks: '#ffffff', look: { u: 5, n: -1, g: 0, eb: 1, ex: 0, sk: 1, hc: 0, hs: 3, gl: 0, wb: 0, sh: 0, bn: 0 } },
-  { id: 'ai:coach3', name: '⚾ 강시원T ⚾', num: 0, kit: 'black', hair: 'neat', socks: '#111827', look: { u: 5, n: -1, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 3, gl: 0, wb: 0, sh: 0, bn: 0 } }
+  { id: 'ai:coach2', name: '⚽ 이광영T ⚽', num: 10, kit: 'soccer', hair: 'band', glasses: true, look: { u: 0, n: 10, g: 0, eb: 1, ex: 0, sk: 1, hc: 0, hs: 3, gl: 0, wb: 0, sh: 0, bn: 0 } },
+  { id: 'ai:coach3', name: '⚾ 강시원T ⚾', num: 1, kit: 'baseball', hair: 'cap', look: { u: 0, n: 1, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 0, gl: 2, wb: 1, sh: 0, bn: 0 } }
 ];
 // 팀 나누기: assign(Map id→팀번호)이 있으면 선생님이 짠 대로, 빈 사람은 인원이 적은 팀에
 function teamSplit(ids, n, assign) {
@@ -3642,12 +3642,14 @@ class Stage {
     u.coach = true;
     const skin = this.cachedMat('skin' + C.look.sk, LOOK.skin[C.look.sk]);
     const hairM = this.cachedMat('hair' + C.look.hc, LOOK.hair[C.look.hc]);
-    u.capG.visible = false; u.hairG.visible = false;
+    if (C.hair !== 'cap') { u.capG.visible = false; u.hairG.visible = false; }
     // 머리: 모자 대신 맨머리 (앞머리는 길이가 조금씩 다른 납작한 다발 → 일자가 아니게)
+    if (C.hair !== 'cap') {
     const hair = new T.Mesh(G.cap, hairM);
     hair.position.set(0, 0.01, 0); hair.rotation.x = C.hair === 'band' ? -0.05 : 0.1; hair.scale.set(1.05, C.hair === 'band' ? 1.12 : 1.03, 1.07); u.head.add(hair);
     const back = new T.Mesh(G.cap, hairM); back.rotation.x = -1.2; back.position.set(0, -0.02, -0.02); back.scale.set(1.04, 0.85, 1.03); u.head.add(back); // 뒷머리
-    if (C.hair !== 'band') {
+    }
+    if (C.hair !== 'band' && C.hair !== 'cap') {
       const fG = G.fringe || (G.fringe = new T.SphereGeometry(1, 10, 8));
       const lens = C.hair === 'fringe' ? [0.09, 0.115, 0.085, 0.12, 0.095, 0.115, 0.08, 0.105, 0.09] : [0.07, 0.08, 0.065, 0.075, 0.07, 0.08, 0.065, 0.075, 0.07];
       lens.forEach((len, k) => {
@@ -3665,17 +3667,26 @@ class Stage {
       const br = new T.Mesh(G.bridge, fm); br.position.set(0, 0, 0.405); u.head.add(br);
       for (const sd of [-1, 1]) { const t = new T.Mesh(G.temple, fm); t.position.set(sd * 0.3, 0, 0.24); t.rotation.y = sd * -0.5; u.head.add(t); }
     }
-    // 옷
-    const torsoMat = new T.MeshStandardMaterial({ map: C.kit === 'bball' ? this.coachJerseyTex(C) : this.blackTeeTex(C), roughness: 0.6 });
-    this.mat['_coachTorso' + C.id] = torsoMat;
-    u.inner.traverse(o => { if (o.isMesh && o.geometry === G.torso) o.material = torsoMat; if (o.isMesh && o.geometry === G.number && C.kit !== 'bball') o.visible = false; });
-    if (C.kit === 'bball') {
+    // 옷: 세화 농구 유니폼 디자인(파랑 + 흰 옆판넬 + SEHWA + 교표)을 종목별로
+    const blue = this.cachedMat('coachBlue', '#1f4aa0'), white = this.cachedMat('coachWhite', '#ffffff');
+    if (C.kit !== 'baseball') { // 야구는 기본 세화 야구 유니폼 그대로 (모자 + 단추 유니폼 + 흰 바지)
+      const torsoMat = new T.MeshStandardMaterial({ map: this.coachJerseyTex(C), roughness: 0.6 });
+      this.mat['_coachTorso' + C.id] = torsoMat;
+      u.inner.traverse(o => { if (o.isMesh && o.geometry === G.torso) o.material = torsoMat; });
+    }
+    if (C.kit === 'bball') { // 민소매 + 파란 반바지 + 흰 양말
       for (const sh of u.arms) { sh.children[0].material = skin; sh.children[1].visible = false; }
-      for (const hip of u.legs) { hip.children[0].material = this.cachedMat('coachBlue', '#1f4aa0'); hip.children[1].material = this.cachedMat('coachWhite', '#ffffff'); }
-    } else {
-      const blk = this.cachedMat('coachBlack', '#16181d');
-      for (const sh of u.arms) { sh.children[0].material = blk; sh.children[1].visible = false; }
-      for (const hip of u.legs) { hip.children[0].material = blk; hip.children[1].material = this.cachedMat('sock' + C.socks, C.socks || '#111827'); }
+      for (const hip of u.legs) { hip.children[0].material = blue; hip.children[1].material = white; }
+    } else if (C.kit === 'soccer') { // 반팔(흰 소매끝) + 파란 반바지 + 무릎 아래 긴 축구 양말
+      for (const sh of u.arms) { sh.children[0].material = blue; sh.children[1].material = white; sh.children[1].visible = true; }
+      const shortsG = G.shorts || (G.shorts = new T.CylinderGeometry(0.108, 0.118, 0.18, 12));
+      for (const hip of u.legs) {
+        hip.children[0].material = skin;
+        const sh = new T.Mesh(shortsG, blue); sh.position.y = -0.055; hip.add(sh);
+        const st = new T.Mesh(G.stripe, white); st.rotation.x = Math.PI / 2; st.position.y = -0.14; st.scale.set(1.45, 1.45, 1); hip.add(st); // 반바지 끝 흰 줄
+        const sk = hip.children[1]; sk.material = blue; sk.scale.set(1.08, 2.1, 1.08); sk.position.y = -0.28;
+        const top = new T.Mesh(G.stripe, white); top.rotation.x = Math.PI / 2; top.position.y = -0.18; top.scale.set(1.15, 1.15, 1); hip.add(top); // 양말 윗단 흰 줄
+      }
     }
     const wl = new T.Mesh(G.capBtn, this.cachedMat('whistle', '#cbd5e1')); wl.scale.set(0.8, 0.55, 1.1); wl.position.set(0.06, 0.95, 0.25); u.inner.add(wl); // 호루라기
     const cord = new T.Mesh(G.cord || (G.cord = new T.TorusGeometry(0.17, 0.008, 4, 20, Math.PI)), this.cachedMat('cord', '#e5e7eb')); cord.position.set(0, 1.08, 0.12); cord.rotation.set(Math.PI / 2 + 0.6, 0, Math.PI); u.inner.add(cord);
@@ -3695,14 +3706,20 @@ class Stage {
     const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace; this[key] = tex; return tex;
   }
   coachJerseyTex(C) {
-    if (this._coachTex) return this._coachTex;
+    this._coachTex = this._coachTex || {};
+    if (this._coachTex[C.id]) return this._coachTex[C.id];
     const T = this.T, W = 512, H = 256;
     const c = document.createElement('canvas'); c.width = W; c.height = H;
     const x = c.getContext('2d');
     const B = '#1f4aa0', Wh = '#ffffff';
     x.fillStyle = B; x.fillRect(0, 0, W, H);
     for (const cx of [W / 4, W * 3 / 4]) { x.fillStyle = Wh; x.fillRect(cx - 30, H * 0.2, 60, H); x.fillStyle = B; x.fillRect(cx - 6, H * 0.45, 12, H); } // 옆구리 흰 판넬
-    for (const fx of [0, W]) { x.fillStyle = Wh; x.beginPath(); x.moveTo(fx - 50, 0); x.lineTo(fx, H * 0.3); x.lineTo(fx + 50, 0); x.closePath(); x.fill(); x.fillStyle = '#475569'; x.beginPath(); x.moveTo(fx - 36, 0); x.lineTo(fx, H * 0.22); x.lineTo(fx + 36, 0); x.closePath(); x.fill(); } // 흰 V넥
+    if (C.kit === 'soccer') { // 축구: 흰 라운드 카라 + 어깨에서 내려오는 흰 줄
+      for (const fx of [0, W]) { x.fillStyle = Wh; x.beginPath(); x.ellipse(fx, 0, 48, 30, 0, 0, 7); x.fill(); x.fillStyle = '#1e293b'; x.beginPath(); x.ellipse(fx, 0, 38, 20, 0, 0, 7); x.fill(); }
+      x.fillStyle = Wh; for (const cx of [W / 4, W * 3 / 4]) x.fillRect(cx - 4, 0, 8, H * 0.2);
+    } else {
+      for (const fx of [0, W]) { x.fillStyle = Wh; x.beginPath(); x.moveTo(fx - 50, 0); x.lineTo(fx, H * 0.3); x.lineTo(fx + 50, 0); x.closePath(); x.fill(); x.fillStyle = '#475569'; x.beginPath(); x.moveTo(fx - 36, 0); x.lineTo(fx, H * 0.22); x.lineTo(fx + 36, 0); x.closePath(); x.fill(); } // 흰 V넥
+    }
     x.fillStyle = Wh; x.fillRect(W / 2 - 40, 0, 80, 10);
     x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = Wh;
     for (const fx of [0, W]) { x.font = 'italic 900 40px Pretendard, "Arial Black", sans-serif'; x.fillText('SEHWA', fx, H * 0.47); x.font = 'italic 900 58px Pretendard, "Arial Black", sans-serif'; x.fillText(String(C.num), fx, H * 0.7); }
@@ -3711,7 +3728,7 @@ class Stage {
     x.beginPath(); x.arc(ex, ey, 14, 0, Math.PI * 2); x.fillStyle = B; x.fill();
     x.fillStyle = Wh; x.fillRect(ex - 8, ey - 3, 16, 7); x.beginPath(); x.arc(ex, ey - 8, 3, 0, Math.PI * 2); x.fill();
     const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 4;
-    this._coachTex = tex; return tex;
+    this._coachTex[C.id] = tex; return tex;
   }
   poseCoach(u, tg, lL, lR, aL, aR) { // aL = 몸의 -x쪽 팔(오른팔), aR = +x쪽 팔
     u.inner.rotation.set(0, 0, 0);
@@ -4515,7 +4532,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1214-1130';
+const BUILD = '1214-1135';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
