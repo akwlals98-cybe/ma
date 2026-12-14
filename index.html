@@ -3867,7 +3867,7 @@ class Stage {
     const bubM = new T.MeshStandardMaterial({ color: '#bbf7d0', emissive: '#4ade80', emissiveIntensity: 0.8, transparent: true, opacity: 0.85 });
     const bubs = []; for (let k = 0; k < 6; k++) { const b = new T.Mesh(new T.SphereGeometry(1, 8, 6), bubM); b.userData.ph = k / 6; b.userData.x = (Math.random() - 0.5) * 0.05; b.userData.z = (Math.random() - 0.5) * 0.05; g.add(b); bubs.push(b); }
     g.userData.bubs = bubs;
-    const glow = new T.PointLight('#4ade80', 0.25, 0.6); glow.position.y = 0.2; g.add(glow);
+   
     g.position.set(0, 0.58, 0.38); g.scale.setScalar(1.15);
     this.flaskTick(g, 0);
     return g;
