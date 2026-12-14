@@ -4571,7 +4571,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1214-1207';
+const BUILD = '1214-1209';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -6119,7 +6119,7 @@ function startController(code) {
   const joinView = h('div', { class: 'joinView' },
     h('div', { class: 'logo', text: '🏅' }),
     h('h1', { class: 'olyTitle', text: 'SEHWA OLYMPIC' }),
-    h('div', { class: 'olySub', text: '참가하기' }),
+    h('div', { class: 'olySub', text: '세화여고 3D 체육대회' }),
     code ? null : codeIn,
     nameIn, joinBtn,
     h('p', { class: 'muted', text: '참가하면 교실 화면에 내 캐릭터가 나타나요' }));
