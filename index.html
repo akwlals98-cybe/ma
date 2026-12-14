@@ -468,8 +468,8 @@ const COACHES = [
   { id: 'ai:coach2', name: '⚽ 이광영T ⚽', num: 10, kit: 'soccer', hair: 'band', glasses: true, look: { u: 0, n: 10, g: 0, eb: 1, ex: 0, sk: 1, hc: 0, hs: 3, gl: 0, wb: 0, sh: 0, bn: 0 } },
   { id: 'ai:coach3', name: '⚾ 강시원T ⚾', num: 1, kit: 'baseball', hair: 'cap', look: { u: 0, n: 1, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 0, gl: 2, wb: 1, sh: 0, bn: 0 } },
   // 🎈 관람하는 선생님들 (심판 X): 필드 가장자리를 자유롭게 산책하며 구경·박수·환호
-  { id: 'ai:fan1', role: 'fan', name: '🪐 행성우주과학 임민규T 🪐', num: 0, kit: 'hoodie', hair: 'hood', look: { u: 5, n: -1, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 3, gl: 0, wb: 0, sh: 1, bn: 0 } },
-  { id: 'ai:fan2', role: 'fan', name: '🧪 화학 이예은T 🧪', num: 0, kit: 'dress', hair: 'long', prop: 'bouquet', hairC: '#3b2a22', look: { u: 5, n: -1, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 3, gl: 0, wb: 0, sh: 1, bn: 0 } }
+  { id: 'ai:fan1', role: 'fan', name: '🪐 임민규T 🪐', num: 0, kit: 'hoodie', hair: 'hood', look: { u: 5, n: -1, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 3, gl: 0, wb: 0, sh: 1, bn: 0 } },
+  { id: 'ai:fan2', role: 'fan', name: '🧪 이예은T 🧪', num: 0, kit: 'dress', hair: 'long', prop: 'bouquet', hairC: '#3b2a22', look: { u: 5, n: -1, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 3, gl: 0, wb: 0, sh: 1, bn: 0 } }
 ];
 // 팀 나누기: assign(Map id→팀번호)이 있으면 선생님이 짠 대로, 빈 사람은 인원이 적은 팀에
 function teamSplit(ids, n, assign) {
@@ -4646,7 +4646,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1214-2254';
+const BUILD = '1214-2257';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
