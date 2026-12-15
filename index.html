@@ -3483,6 +3483,48 @@ class Stage {
     g.scale.setScalar(1.15);
     return g;
   }
+  setCatcherGear(av, on) { // 🧢 포수 장비: 헬멧 + 철망 마스크 + 목 보호대 + 가슴 보호대 + 정강이 보호대 + 큰 포수 미트
+    const u = av.userData; on = !!on;
+    if (u.catcherOn === on || u.coach) return;
+    u.catcherOn = on;
+    const T = this.T;
+    if (on && !u.catchG) {
+      const dark = this.cachedMat('ctDark', '#1f2937'), cage = this.cachedMat('ctCage', '#111827'), pad = this.cachedMat('ctPad', '#e5e7eb');
+      if (cage.metalness !== undefined) { cage.metalness = 0.6; cage.roughness = 0.35; }
+      const team = u.mat;
+      const m = (geo, mat, x, y, z) => { const o = new T.Mesh(geo, mat); o.position.set(x, y, z); o.castShadow = true; return o; };
+      const G = this.geo;
+      G.ctHelm = G.ctHelm || new T.SphereGeometry(0.44, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.58);
+      G.ctBar = G.ctBar || new T.TorusGeometry(0.47, 0.018, 6, 20, Math.PI * 0.62);
+      G.ctVBar = G.ctVBar || new T.BoxGeometry(0.03, 0.46, 0.03);
+      G.ctThroat = G.ctThroat || new T.BoxGeometry(0.2, 0.16, 0.04);
+      G.ctChest = G.ctChest || new T.BoxGeometry(0.54, 0.56, 0.14);
+      G.ctShoulder = G.ctShoulder || new T.BoxGeometry(0.17, 0.06, 0.24);
+      G.ctShin = G.ctShin || new T.BoxGeometry(0.17, 0.32, 0.14);
+      G.ctKnee = G.ctKnee || new T.SphereGeometry(0.095, 12, 10);
+      G.ctFoot = G.ctFoot || new T.BoxGeometry(0.15, 0.05, 0.12);
+      // 머리: 팀 색 헬멧 + 앞 철망 마스크
+      const hg = new T.Group();
+      const helm = m(G.ctHelm, team, 0, 0.02, -0.02); helm.rotation.x = -0.25; hg.add(helm);
+      for (const [y, sc] of [[0.12, 1], [-0.04, 1], [-0.2, 0.92], [-0.33, 0.78]]) { const b = m(G.ctBar, cage, 0, y, 0); b.rotation.set(Math.PI / 2, 0, Math.PI / 2 - Math.PI * 0.31); b.scale.set(sc, sc, 1); hg.add(b); } // 가로 철망 (얼굴 앞을 감싸는 곡선)
+      for (const x of [-0.08, 0.08]) { const v = m(G.ctVBar, cage, x, -0.1, 0.465 - Math.abs(x) * 0.2); hg.add(v); } // 세로 철망
+      for (const sd of [-1, 1]) { const sp = m(G.ctShin, dark, sd * 0.38, -0.1, 0.2); sp.scale.set(0.28, 0.8, 0.8); hg.add(sp); } // 옆 패드
+      const th = m(G.ctThroat, cage, 0, -0.47, 0.38); th.rotation.x = 0.35; hg.add(th); // 목 보호대
+      u.head.add(hg);
+      // 몸: 가슴 보호대 (가운데 줄 + 어깨 덮개)
+      const bg = new T.Group();
+      const ch = m(G.ctChest, dark, 0, 0.73, 0.22); bg.add(ch);
+      const stripe = m(new T.BoxGeometry(0.07, 0.54, 0.02), team, 0, 0.73, 0.3); bg.add(stripe);
+      for (const sd of [-1, 1]) { const so = m(G.ctShoulder, dark, sd * 0.29, 0.98, 0.04); so.rotation.z = sd * -0.25; bg.add(so); }
+      u.inner.add(bg);
+      // 다리: 정강이 보호대 + 무릎 컵 + 발등 덮개
+      const lg = u.legs.map(hip => { const g = new T.Group(); g.add(m(G.ctShin, dark, 0, -0.27, 0.05)); g.add(m(G.ctKnee, dark, 0, -0.1, 0.08)); const ft = m(G.ctFoot, dark, 0, -0.42, 0.13); ft.rotation.x = 0.3; g.add(ft); hip.add(g); return g; });
+      u.catchG = { hg, bg, lg };
+    }
+    if (u.catchG) { u.catchG.hg.visible = on; u.catchG.bg.visible = on; u.catchG.lg.forEach(g => g.visible = on); }
+    if (u.capG) u.capG.visible = !on && !u.swimGear;
+    for (const a of u.arms) a.userData.glove.scale.setScalar(on ? 1.35 : 1); // 포수 미트는 더 크고 둥글게
+  }
   setGlove(u, mode) { // mode: 0 맨손, 1 왼손(오른손잡이), -1 오른손(왼손잡이)
     if (u.gloveMode === mode) return;
     u.gloveMode = mode;
@@ -3506,6 +3548,12 @@ class Stage {
     } else if (tg.fp === 'ch') P = { g: [sg * 0.85, 1.6, 0.35], h: [-sg * 0.7, 1.45, 0.3], body: 0, lean: -0.1, y: 0.02 };
     else if (tg.fp === 'cl') P = { g: [sg * 0.08, 0.1, 0.6], h: [-sg * 0.08, 0.2, 0.55], body: 0, lean: 0.45, y: -0.14, wide: 0.32 };
     else if (tg.fp === 'cr') P = { g: [sg * 0.08, 1.05, 0.55], h: [-sg * 0.08, 1.0, 0.5], body: 0, lean: 0.05, y: 0 };
+    else if (run < 0.5 && tg.catcher) { // 포수: 쪼그려 앉아 미트를 앞으로
+      u.inner.rotation.set(0.18, 0, 0); u.inner.position.y = -0.22;
+      lL.rotation.set(-1.05, 0, -0.42); lR.rotation.set(-1.05, 0, 0.42);
+      this.aimArm(gArm, sg * 0.3, sg * 0.05, 0.72, 0.6); this.aimArm(tArm, -sg * 0.3, -sg * 0.32, 0.42, 0.25);
+      return;
+    }
     else if (run < 0.5) P = { g: [sg * 0.12, 0.55, 0.42], h: [-sg * 0.12, 0.58, 0.4], body: 0, lean: 0.28, y: -0.06, wide: 0.2 }; // 준비 자세
     if (!P) { u.inner.rotation.y = 0; aL.rotation.y = 0; aR.rotation.y = 0; lL.rotation.y = 0; lR.rotation.y = 0; return; } // 달리는 중: 달리기 동작 그대로
     u.inner.rotation.y = P.body; u.inner.rotation.x = P.lean; u.inner.position.y = P.y;
@@ -4356,7 +4404,7 @@ class Stage {
         if (this.hrCel && this.hrCel.tHome && Math.hypot(x, z) < 4) { x = x < 0 ? -5.5 : 5.5; z = 2.5; } // 홈 세리머니 자리 비켜 주기
         const hideC = f.pos === 0 && batView; // 타자 시점에선 포수 자리에 카메라가 있으니 포수는 숨김
         const lefty = f.pos >= 5 && hsh(f.id + sim.inning) % 2 === 1; // 외야수는 왼손잡이도 섞여 있음
-        want.set(f.id, { x, z, face, label: !hideC, hide: hideC, spd, glove: true, lefty, fp: fpz ? fpz.p : undefined });
+        want.set(f.id, { x, z, face, label: !hideC, hide: hideC, spd, glove: true, lefty, fp: fpz ? fpz.p : undefined, catcher: f.pos === 0 });
       }
       let k = 0;
       for (const id of sim.fieldTeam.order) if (!want.has(id)) { want.set(id, { x: 10 + (k % 6) * 1.0, z: -1.5 - Math.floor(k / 6) * 1.0, face: -Math.PI / 2, spd: 6 }); k++; }
@@ -4403,7 +4451,7 @@ class Stage {
         let moving = false;
         if (dd > 0.05) { const m = Math.min(dd, step); cur.x += dx / dd * m; cur.z += dz / dd * m; moving = dd > 0.25; }
         else if (path && path.length) path.shift();
-        targets.set(id, { x: cur.x, z: cur.z, y: 0, face: moving && w.fp !== 'ch' ? Math.atan2(dx, dz) : w.face, run: moving ? spd : 0, label: w.label || moving, bat: w.bat && !moving, hide: !!w.hide && !moving, glove: w.glove, lefty: w.lefty, fp: w.fp, hop: !!w.hop && !moving });
+        targets.set(id, { x: cur.x, z: cur.z, y: 0, face: moving && w.fp !== 'ch' ? Math.atan2(dx, dz) : w.face, run: moving ? spd : 0, label: w.label || moving, bat: w.bat && !moving, hide: !!w.hide && !moving, glove: w.glove, lefty: w.lefty, fp: w.fp, hop: !!w.hop && !moving, catcher: w.catcher });
       }
       this.bbSnap = false;
       // 공 애니메이션
@@ -4566,6 +4614,7 @@ class Stage {
       const onMound = this.mode === 'baseball' && run < 0.5 && !tg.bat && Math.abs(av.position.x - BB_MOUND[0]) < 1.4 && Math.abs(av.position.z - BB_MOUND[1]) < 1.4;
       u.bat.visible = !!tg.bat;
       u.lefty = !!tg.lefty;
+      this.setCatcherGear(av, this.mode === 'baseball' && !!tg.catcher);
       this.setGlove(u, u.coach || tg.bat ? 0 : (tg.glove || this.mode === 'lobby') ? (tg.lefty ? -1 : 1) : 0); // 선생님들은 맨손
       if (tg.coach) this.poseCoach(u, tg, lL, lR, aL, aR);
       else if (tg.bat) this.poseBatter(u, dt, lL, lR, aL, aR);
@@ -4825,7 +4874,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1215-1128';
+const BUILD = '1215-1139';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
