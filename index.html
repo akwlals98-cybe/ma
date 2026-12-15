@@ -518,7 +518,8 @@ const COACHES = [
   { id: 'ai:coach3', name: '⚾ 강시원T ⚾', num: 1, kit: 'baseball', hair: 'cap', look: { u: 0, n: 1, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 0, gl: 2, wb: 1, sh: 0, bn: 0 } },
   // 🎈 관람하는 선생님들 (심판 X): 필드 가장자리를 자유롭게 산책하며 구경·박수·환호
   { id: 'ai:fan1', role: 'fan', name: '🪐 임민규T 🪐', num: 0, kit: 'hoodie', hair: 'hood', prop: 'earth', look: { u: 5, n: -1, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 3, gl: 0, wb: 0, sh: 1, bn: 0 } },
-  { id: 'ai:fan2', role: 'fan', name: '🧪 이예은T 🧪', num: 0, kit: 'witch', hair: 'long', prop: 'flask', hairC: '#3b2a22', look: { u: 5, n: -1, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 3, gl: 0, wb: 0, sh: 1, bn: 0 } }
+  { id: 'ai:fan2', role: 'fan', name: '🧪 이예은T 🧪', num: 0, kit: 'witch', hair: 'long', prop: 'flask', hairC: '#3b2a22', look: { u: 5, n: -1, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 3, gl: 0, wb: 0, sh: 1, bn: 0 } },
+  { id: 'ai:fan3', role: 'fan', name: '🧭 이다은T 🧭', num: 0, kit: 'knit', hair: 'beanie', prop: 'map', hairC: '#141012', look: { u: 5, n: -1, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 3, gl: 0, wb: 0, sh: 1, bn: 0 } }
 ];
 // 팀 나누기: assign(Map id→팀번호)이 있으면 선생님이 짠 대로, 빈 사람은 인원이 적은 팀에
 function teamSplit(ids, n, assign) {
@@ -3777,7 +3778,7 @@ class Stage {
     if (this.pod) { const P = this.pod.P; return { spots: [[P.x + 0.3, -2.95], [P.x + 0.3, 2.95], [P.x + 1.6, -3.3]], face: -Math.PI / 2 }; } // 시상대 옆에서 메달 걸어 주기
     if (m === 'sprint' && this.trackGeo) { const { L, W } = this.trackGeo, z0 = W / 2 + 0.7, z1 = W / 2 + 1.8; return { zones: [[-L / 2 - 3, -L / 2 + 4, z0, z1], [L / 2 - 4, L / 2 + 3, z0, z1], [-L / 2 + 8, -L / 2 + 30, z0, z1]], look: [null, 60] }; }
     if (m === 'swim' && this.poolGeo) { const { L, W } = this.poolGeo, z0 = W / 2 + 1, z1 = W / 2 + 3; return { zones: [[-L / 2 - 4, -L / 2 + 3, z0, z1], [L / 2 - 3, L / 2 + 4, z0, z1], [-L / 2 + 4, -L / 2 + 18, z0, z1]], look: [null, 60] }; }
-    if (m === 'lobby') { const hw = (this.lobbyW || 4) / 2; const W5 = 2 * hw * 1.1 + 0.6, zs = []; for (let k = 0; k < 5; k++) { const x0 = -W5 / 2 + W5 * k / 5; zs.push([x0 + 0.2, x0 + W5 / 5 - 0.2, 4.4, 5.3]); } return { zones: zs, look: [null, 30], stay: true }; } // 학생 단상 앞을 다섯 칸으로 나눠 한 명씩 오가며 (서로 안 겹치게) // 학생들을 가리지 않게 양옆에서만 // 대기실: 학생들 양옆과 앞쪽을 어슬렁
+    if (m === 'lobby') { const hw = (this.lobbyW || 4) / 2; const NC = COACHES.length, W5 = 2 * hw * 1.02 + 0.3, zs = []; for (let k = 0; k < NC; k++) { const x0 = -W5 / 2 + W5 * k / NC, z0 = k % 2 ? 5.0 : 4.0; zs.push([x0 + 0.1, x0 + W5 / NC - 0.1, z0, z0 + 0.6]); } /* 앞뒤로 번갈아 서서 이름표가 안 겹치게 */ return { zones: zs, look: [null, 30], stay: true }; } // 학생 단상 앞을 다섯 칸으로 나눠 한 명씩 오가며 (서로 안 겹치게) // 학생들을 가리지 않게 양옆에서만 // 대기실: 학생들 양옆과 앞쪽을 어슬렁
     if (m === 'tug') { const e = Math.max(5, (this.tugCz || 14) * 0.62); return { zones: [[-1.4, 1.4, 2.3, 3.2], [-e, -e + 3, 1.8, 3.6], [e - 3, e, 1.8, 3.6]], look: [null, 40] }; } // 카메라 쪽(앞)에서 크게 보이게
     if (m === 'jump' && this.jr) { const W = this.jr.lay.W; return { zones: [[-1.4, 1.4, 2.2, 3.2], [-W / 2 - 3, -W / 2 - 0.8, 1, 3.2], [W / 2 + 0.8, W / 2 + 3, 1, 3.2]], look: [null, 40] }; }
     return null;
@@ -3835,6 +3836,19 @@ class Stage {
       }
       for (let k = 0; k < 4; k++) { const w = new T.Mesh(lg, hairM); w.scale.set(0.13, 0.12, 0.1); w.position.set(-0.27 + k * 0.18, -0.92, -0.3); u.head.add(w); }
     }
+    if (C.hair === 'beanie') { // 🧶 긴 생머리 + 흰 니트 비니 (이다은T)
+      const lg = G.longHair || (G.longHair = new T.SphereGeometry(1, 14, 10));
+      const sg = G.straightBack || (G.straightBack = new T.CylinderGeometry(0.415, 0.4, 0.95, 24, 1, true, Math.PI * 0.62, Math.PI * 0.76));
+      const sM = hairM.clone ? (this._hairDS2 = this._hairDS2 || Object.assign(hairM.clone(), { side: T.DoubleSide })) : hairM; this.mat._hairDS2 = sM;
+      const bk = new T.Mesh(sg, sM); bk.position.set(0, -0.42, -0.02); bk.castShadow = true; u.head.add(bk); // 등까지 곧게 떨어지는 뒷머리
+      for (const sd of [-1, 1]) { const side = new T.Mesh(lg, hairM); side.scale.set(0.1, 0.58, 0.12); side.position.set(sd * 0.37, -0.36, 0.06); u.head.add(side); } // 어깨 앞으로 내려온 옆머리
+      // 니트 비니: 둥근 몸통 + 접힌 단(골지) + 살짝 뒤로 늘어진 모양
+      const knit = (() => { if (this._knitTex) return this._knitTex; const c = document.createElement('canvas'); c.width = 128; c.height = 64; const x = c.getContext('2d'); x.fillStyle = '#f3eee4'; x.fillRect(0, 0, 128, 64); x.fillStyle = 'rgba(160,145,120,.35)'; for (let i = 0; i < 128; i += 8) x.fillRect(i, 0, 3, 64); for (let j = 0; j < 64; j += 8) for (let i = 0; i < 128; i += 8) { x.fillStyle = 'rgba(255,255,255,.5)'; x.beginPath(); x.ellipse(i + 5.5, j + 4, 2.2, 3.2, 0, 0, 7); x.fill(); } const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat && t.repeat.set(6, 2); this._knitTex = t; return t; })();
+      const km = this._knitM || (this._knitM = this.mat._knitM = new T.MeshStandardMaterial({ map: knit, roughness: 0.95 }));
+      const dome = new T.Mesh(G.beanieDome || (G.beanieDome = new T.SphereGeometry(0.47, 26, 16, 0, Math.PI * 2, 0, Math.PI * 0.55)), km); dome.position.set(0, 0.06, -0.03); dome.scale.set(1, 1.12, 1); dome.rotation.x = -0.18; dome.castShadow = true; u.head.add(dome);
+      const cuff = new T.Mesh(G.beanieCuff || (G.beanieCuff = new T.CylinderGeometry(0.475, 0.48, 0.16, 26, 1, true)), km); cuff.position.set(0, 0.1, -0.01); cuff.rotation.x = -0.18; cuff.material.side = T.DoubleSide; u.head.add(cuff);
+      const tip = new T.Mesh(lg, km); tip.scale.set(0.2, 0.12, 0.2); tip.position.set(0, 0.56, -0.16); u.head.add(tip); // 꼭대기 살짝 남는 니트
+    }
     if (C.hair === 'hood') { // 후드 모자 쓴 모습: 얼굴만 열린 회색 후드
       const hoodM = this.cachedMat('hoodie', '#e7e5e4');
       const hg = G.hood || (G.hood = new T.SphereGeometry(0.5, 24, 16, Math.PI / 2 + 0.95, Math.PI * 2 - 1.9, 0, Math.PI * 0.78));
@@ -3848,7 +3862,7 @@ class Stage {
       const fG = G.fringe || (G.fringe = new T.SphereGeometry(1, 10, 8));
       const spiky = C.hair === 'fringe'; // 삐죽삐죽: 길이 차이를 크게, 끝을 조금 좁게, 좌우로 더 비틀기
       const seeThru = C.hair === 'long'; // 시스루 앞머리: 가늘고 사이사이 비치게
-      const lens = seeThru ? [0.12, 0.15, 0.13, 0.16, 0.14, 0.16, 0.13, 0.15, 0.12] : spiky ? [0.08, 0.13, 0.075, 0.14, 0.09, 0.135, 0.07, 0.125, 0.085] : [0.07, 0.08, 0.065, 0.075, 0.07, 0.08, 0.065, 0.075, 0.07];
+      const lens = C.hair === 'beanie' ? [0.16, 0.14, 0.12, 0.1, 0.09, 0.08, 0.1, 0.13, 0.17] : seeThru ? [0.12, 0.15, 0.13, 0.16, 0.14, 0.16, 0.13, 0.15, 0.12] : spiky ? [0.08, 0.13, 0.075, 0.14, 0.09, 0.135, 0.07, 0.125, 0.085] : [0.07, 0.08, 0.065, 0.075, 0.07, 0.08, 0.065, 0.075, 0.07];
       lens.forEach((len, k) => {
         const a = -0.95 + k * 0.2375;
         const f = new T.Mesh(fG, hairM); f.scale.set(seeThru ? 0.045 : spiky ? 0.07 : 0.085, len, 0.03); // 삐죽: 길이·기울기가 제각각인 둥근 다발 (곱슬 느낌)
@@ -3867,7 +3881,7 @@ class Stage {
     // 옷: 세화 농구 유니폼 디자인(파랑 + 흰 옆판넬 + SEHWA + 교표)을 종목별로
     const blue = this.cachedMat('coachBlue', '#1f4aa0'), white = this.cachedMat('coachWhite', '#ffffff');
     { // 야구는 단추줄 있는 세화 야구 유니폼 (모자 + 흰 바지는 기본 그대로)
-      const torsoMat = new T.MeshStandardMaterial({ map: C.kit === 'hoodie' || C.kit === 'dress' || C.kit === 'witch' ? this.casualTex(C) : this.coachJerseyTex(C), roughness: 0.7 });
+      const torsoMat = new T.MeshStandardMaterial({ map: C.kit === 'hoodie' || C.kit === 'dress' || C.kit === 'witch' || C.kit === 'knit' ? this.casualTex(C) : this.coachJerseyTex(C), roughness: 0.7 });
       this.mat['_coachTorso' + C.id] = torsoMat;
       u.inner.traverse(o => { if (o.isMesh && o.geometry === G.torso) o.material = torsoMat; });
     }
@@ -3884,6 +3898,12 @@ class Stage {
       const skirtG = G.skirt || (G.skirt = new T.CylinderGeometry(0.27, 0.36, 0.34, 18, 1, true));
       const sk = new T.Mesh(skirtG, wm); sk.position.y = 0.55; sk.castShadow = true; sk.material.side = T.DoubleSide; u.inner.add(sk);
       for (const hip of u.legs) { hip.children[0].material = skin; hip.children[1].material = this.cachedMat('coachWhite', '#ffffff'); }
+    } else if (C.kit === 'knit') { // 🧶 줄무늬 니트(긴팔) + 연청 바지 + 흰 운동화
+      const st = this._knitSleeve || (() => { const c = document.createElement('canvas'); c.width = 32; c.height = 64; const x = c.getContext('2d'); x.fillStyle = '#f9d4dc'; x.fillRect(0, 0, 32, 64); x.fillStyle = '#e8618c'; for (let y = 0; y < 64; y += 16) x.fillRect(0, y, 32, 8); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat && t.repeat.set(1, 2); return (this._knitSleeve = this.mat._knitSleeve = new T.MeshStandardMaterial({ map: t, roughness: 0.9 })); })();
+      const cuffM = this.cachedMat('knitCuff', '#e8618c');
+      for (const sh of u.arms) { sh.children[0].material = st; sh.children[1].material = cuffM; sh.children[1].visible = true; sh.children[2].material = st; }
+      for (const hip of u.legs) { hip.children[0].material = this.cachedMat('jeans', '#7c9cc4'); hip.children[1].material = this.cachedMat('jeans', '#7c9cc4'); }
+      u.inner.traverse(o => { if (o.isMesh && o.geometry === G.belt) o.material = cuffM; }); // 벨트 대신 니트 밑단
     } else if (C.kit === 'witch') { // 🧙‍♀️ 마녀: 보라 로브(긴 나팔소매) + 발목까지 오는 치마 + 망토 + 뾰족 모자
       const pm = this.cachedMat('witchP', '#3b1f5c'), pl = this.cachedMat('witchL', '#7c3aed'), bk = this.cachedMat('witchB', '#1c1427');
       for (const sh of u.arms) { sh.children[0].material = pm; sh.children[1].material = pl; sh.children[1].visible = true; if (sh.children[2]) sh.children[2].material = pm; }
@@ -3914,7 +3934,7 @@ class Stage {
         const top = new T.Mesh(G.stripe, white); top.rotation.x = Math.PI / 2; top.position.y = -0.18; top.scale.set(1.15, 1.15, 1); hip.add(top); // 양말 윗단 흰 줄
       }
     }
-    if (C.role === 'fan') { u.inner.traverse(o => { if (o.isMesh && o.geometry === G.number) o.visible = false; }); if (C.prop === 'bouquet') u.inner.add(this.makeBouquet()); if (C.prop === 'flask') { const f = this.makeFlask(); u.inner.add(f); u.flask = f; } if (C.prop === 'earth') { const e = this.makeEarth(); u.inner.add(e); u.earth = e; } return; }
+    if (C.role === 'fan') { u.inner.traverse(o => { if (o.isMesh && o.geometry === G.number) o.visible = false; }); if (C.prop === 'bouquet') u.inner.add(this.makeBouquet()); if (C.prop === 'map') u.inner.add(this.makeMap()); if (C.prop === 'flask') { const f = this.makeFlask(); u.inner.add(f); u.flask = f; } if (C.prop === 'earth') { const e = this.makeEarth(); u.inner.add(e); u.earth = e; } return; }
     const wl = new T.Mesh(G.capBtn, this.cachedMat('whistle', '#cbd5e1')); wl.scale.set(0.8, 0.55, 1.1); wl.position.set(0.06, 0.95, 0.25); u.inner.add(wl); // 호루라기
     const cord = new T.Mesh(G.cord || (G.cord = new T.TorusGeometry(0.17, 0.008, 4, 20, Math.PI)), this.cachedMat('cord', '#e5e7eb')); cord.position.set(0, 1.08, 0.12); cord.rotation.set(Math.PI / 2 + 0.6, 0, Math.PI); u.inner.add(cord);
   }
@@ -3945,6 +3965,11 @@ class Stage {
         x.fillStyle = '#d6d3d1'; x.beginPath(); x.moveTo(fx - 90, H); x.lineTo(fx - 70, 165); x.lineTo(fx + 70, 165); x.lineTo(fx + 90, H); x.closePath(); x.fill(); // 캥거루 주머니
         x.strokeStyle = '#a8a29e'; x.lineWidth = 3; x.stroke();
       }
+    } else if (C.kit === 'knit') { // 분홍·크림 가로 줄무늬 니트 (둥근 목)
+      x.fillStyle = '#f9d4dc'; x.fillRect(0, 0, W, H);
+      x.fillStyle = '#e8618c'; for (let y = 10; y < H; y += 34) x.fillRect(0, y, W, 17);
+      for (const fx of [0, W]) { x.fillStyle = '#e8618c'; x.beginPath(); x.ellipse(fx, 0, 50, 28, 0, 0, 7); x.fill(); x.fillStyle = '#f9d4dc'; x.beginPath(); x.ellipse(fx, 0, 42, 20, 0, 0, 7); x.fill(); }
+      x.fillStyle = '#e8618c'; x.fillRect(0, H - 22, W, 22); // 밑단 골지
     } else if (C.kit === 'witch') { // 보라 마녀 로브: V넥 + 금색 별·달 무늬 + 허리끈
       x.fillStyle = '#3b1f5c'; x.fillRect(0, 0, W, H);
       for (const fx of [0, W]) {
@@ -3992,6 +4017,38 @@ class Stage {
     e.rotation.z = 0.41; e.castShadow = true; g.add(e); g.userData.globe = e;
     const glow = new T.Mesh(new T.SphereGeometry(0.19, 20, 14), new T.MeshBasicMaterial({ color: '#93c5fd', transparent: true, opacity: 0.18, depthWrite: false })); g.add(glow); // 대기권 빛
     g.position.set(0, 0.72, 0.36);
+    return g;
+  }
+  makeMap() { // 🗺️ 두 손으로 활짝 펼쳐 든 세계지도 (접힌 자국 + 나침반 + 빨간 핀)
+    const T = this.T, W = 512, H = 320, c = document.createElement('canvas'); c.width = W; c.height = H;
+    const x = c.getContext('2d');
+    x.fillStyle = '#f4e9cf'; x.fillRect(0, 0, W, H);
+    x.fillStyle = '#9fd3e8'; x.fillRect(16, 16, W - 32, H - 32);
+    x.fillStyle = '#7cb46b';
+    const land = pts => { x.beginPath(); pts.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); x.closePath(); x.fill(); };
+    land([[60, 60], [150, 45], [190, 80], [160, 120], [140, 150], [110, 140], [90, 110], [55, 95]]);          // 북아메리카
+    land([[140, 165], [175, 170], [180, 215], [160, 270], [145, 255], [135, 200]]);                       // 남아메리카
+    land([[235, 60], [290, 50], [300, 85], [270, 100], [240, 95]]);                                        // 유럽
+    land([[240, 115], [300, 110], [315, 160], [290, 230], [265, 235], [250, 170]]);                       // 아프리카
+    land([[300, 50], [420, 45], [465, 85], [440, 130], [395, 150], [360, 135], [320, 110]]);              // 아시아
+    land([[405, 205], [455, 200], [470, 235], [430, 250], [405, 235]]);                                    // 오세아니아
+    x.fillStyle = '#e8b04c'; x.beginPath(); x.arc(420, 108, 5, 0, 7); x.fill();                            // 한반도 쯤 표시
+    x.fillStyle = '#ef4444'; x.beginPath(); x.arc(420, 96, 9, 0, 7); x.fill(); x.fillRect(418, 96, 4, 14); // 빨간 핀
+    x.strokeStyle = 'rgba(80,60,30,.25)'; x.lineWidth = 3; for (const fx of [W / 3, W * 2 / 3]) { x.beginPath(); x.moveTo(fx, 0); x.lineTo(fx, H); x.stroke(); } x.beginPath(); x.moveTo(0, H / 2); x.lineTo(W, H / 2); x.stroke(); // 접힌 자국
+    x.strokeStyle = '#5b4636'; x.lineWidth = 2.5; x.beginPath(); x.arc(70, 250, 26, 0, 7); x.stroke(); x.fillStyle = '#c2410c'; x.beginPath(); x.moveTo(70, 226); x.lineTo(77, 250); x.lineTo(63, 250); x.fill(); x.fillStyle = '#5b4636'; x.font = 'bold 18px sans-serif'; x.textAlign = 'center'; x.fillText('N', 70, 220); // 나침반
+    const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace;
+    const g = new T.Group(), m = new T.MeshStandardMaterial({ map: tex, roughness: 0.85, side: T.DoubleSide });
+    this.mat._mapProp = m;
+    // 세 칸으로 접혔다 펼친 모양 (가운데는 정면, 양쪽은 살짝 꺾임)
+    const pw = 0.27, ph = 0.5;
+    for (let k = 0; k < 3; k++) {
+      const geo = new T.PlaneGeometry(pw, ph); const uv = geo.attributes && geo.attributes.uv; if (uv) for (let i = 0; i < uv.count; i++) uv.setX(i, (k + uv.getX(i)) / 3); if (uv) uv.needsUpdate = true;
+      const p = new T.Mesh(geo, m); p.castShadow = true;
+      if (k === 1) p.position.set(0, 0, 0);
+      else { const sd = k === 0 ? -1 : 1, ang = 0.35; p.rotation.y = -sd * ang; p.position.set(sd * (pw / 2 + Math.cos(ang) * pw / 2), 0, -Math.sin(ang) * pw / 2); }
+      g.add(p);
+    }
+    g.position.set(0, 0.6, 0.42); g.rotation.x = -0.15; g.scale.setScalar(0.78);
     return g;
   }
   makeFlask() { // ⚗️ 보글보글 끓는 삼각 플라스크 (마녀의 물약)
@@ -4649,11 +4706,12 @@ class Stage {
       lL.rotation.z = 0; lR.rotation.z = 0;
       // 대기실: 이름표를 가슴에 달아 뒷줄 얼굴을 가리지 않게
       const lobbyLab = this.mode === 'lobby' && !id.startsWith('ai:'); // 선생님 이름표는 로비에서도 머리 위에 (들고 있는 소품에 안 가리게)
-      if (u.label && u.lobbyLab !== lobbyLab) {
-        u.lobbyLab = lobbyLab;
+      const coachLob = u.coach && this.mode === 'lobby'; // 로비엔 선생님 6명이 나란히 → 이름표 조금 작게
+      if (u.label && (u.lobbyLab !== lobbyLab || u.coachLob !== coachLob)) {
+        u.lobbyLab = lobbyLab; u.coachLob = coachLob;
         if (!u.labScale) u.labScale = u.label.scale.clone();
         u.label.position.set(0, lobbyLab ? 0.66 : (u.labY || 2.1), lobbyLab ? 0.34 : 0);
-        u.label.scale.copy(u.labScale).multiplyScalar(lobbyLab ? 0.72 : 1);
+        u.label.scale.copy(u.labScale).multiplyScalar(lobbyLab ? 0.72 : coachLob ? 0.74 : 1);
         if (u.label.material) { u.label.material.depthTest = lobbyLab; u.label.material.needsUpdate = true; }
         u.swLab = undefined;
       }
@@ -4926,7 +4984,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1215-1257';
+const BUILD = '1215-1313';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
