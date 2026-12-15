@@ -449,6 +449,21 @@ body.lobbyMode #tools{right:14px}
 body.lobbyMode #lobbyPanel .listHead{flex-wrap:nowrap;gap:6px}
 body.lobbyMode #lobbyPanel .listHead>*{white-space:nowrap}
 body.lobbyMode #lobbyPanel .listHead button{font-size:12px;padding:6px 9px}
+/* ⚾ 야구 토너먼트 대진표 */
+.cupCard { max-width: 760px; }
+.cupBr { display: grid; gap: 10px; margin: 14px 0; }
+.cupM { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: center; gap: 10px; padding: 10px 12px 12px; border-radius: 14px; background: rgba(255,255,255,.06); border: 2px solid transparent; position: relative; }
+.cupM.now { border-color: #facc15; background: rgba(250,204,21,.12); }
+.cupM small { grid-column: 1 / -1; font-weight: 700; opacity: .85; }
+.cupT { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; border-radius: 10px; background: var(--c, #475569); color: #fff; font-size: 20px; }
+.cupT b { font-weight: 800; }
+.cupT em { font-style: normal; font-weight: 900; font-size: 24px; }
+.cupT.win { box-shadow: 0 0 0 3px #facc15; }
+.cupT.win b::after { content: ' 🏆'; }
+.cupT.lose { opacity: .45; }
+.cupT.tbd { background: rgba(255,255,255,.1); justify-content: center; opacity: .7; }
+.cupM .vs { font-weight: 900; opacity: .7; }
+.cupTeams .rrow small { white-space: normal; text-align: left; }
 </style>
 </head>
 <body>
@@ -457,6 +472,28 @@ body.lobbyMode #lobbyPanel .listHead button{font-size:12px;padding:6px 9px}
 /* ===== 게임 로직 (교실 화면에서만 실행) ===== */
 const TEAM_COLORS = ['#ef4444', '#3b82f6', '#22c55e', '#eab308'];
 const TEAM_NAMES = ['빨강팀', '파랑팀', '초록팀', '노랑팀'];
+
+// 야구 팀 이름·색 (토너먼트에서는 경기마다 다른 팀이 맞붙음)
+const bbTN = (sim, i) => TEAM_NAMES[(sim && sim.tc || [0, 1])[i]];
+const bbTC = (sim, i) => TEAM_COLORS[(sim && sim.tc || [0, 1])[i]];
+// ⚾ 야구 토너먼트 대진표: 팀을 랜덤으로 나누고, 랜덤 대진 (3팀이면 한 팀은 부전승으로 결승 직행)
+function makeCup(ids, k, assign, innings) {
+  const teams = teamSplit(ids, k, assign).map((list, ci) => ({ ci, ids: list }));
+  const ord = shuffle(teams.map(t => t.ci));
+  const matches = [];
+  if (k === 2) matches.push({ a: ord[0], b: ord[1], round: 'final', name: '🏆 결승' });
+  else if (k === 3) { matches.push({ a: ord[0], b: ord[1], round: 'semi', name: '⚾ 준결승' }); matches.push({ a: null, b: ord[2], round: 'final', name: '🏆 결승', from: [0] }); }
+  else { matches.push({ a: ord[0], b: ord[1], round: 'semi', name: '⚾ 준결승 1경기' }); matches.push({ a: ord[2], b: ord[3], round: 'semi', name: '⚾ 준결승 2경기' }); matches.push({ a: null, b: null, round: 'final', name: '🏆 결승', from: [0, 1] }); }
+  return { teams, matches, cur: 0, inn: innings, bye: k === 3 ? ord[2] : null };
+}
+// 경기 결과 정리 (비기면 안타 수 → 그래도 같으면 동전 던지기)
+function cupDecide(sim) {
+  if (sim.winner >= 0) return { w: sim.winner, how: '' };
+  const hits = [0, 1].map(ti => sim.teams[ti].order.reduce((a, id) => a + (sim.stats.get(id)?.h || 0), 0));
+  if (hits[0] !== hits[1]) return { w: hits[0] > hits[1] ? 0 : 1, how: `동점! 안타 수 ${hits[0]} : ${hits[1]}로 결정` };
+  const w = Math.random() < 0.5 ? 0 : 1;
+  return { w, how: '동점에 안타 수도 같아서 🪙 동전 던지기로 결정' };
+}
 
 /* ---------- 캐릭터 꾸미기 ---------- */
 const LOOK = {
@@ -1639,10 +1676,13 @@ const BB_MOUND = [0, -6.3];
 
 const BB_MAX_EXTRA = 3; // 연장은 최대 3이닝 (6회)
 class BaseballSim {
-  constructor(ids, innings, assign) {
+  constructor(ids, innings, assign, opt = {}) {
     this.type = 'baseball';
     this.events = [];
     this.innings = innings || 3;
+    this.tc = opt.tc || [0, 1]; // 팀 색·이름 번호 (토너먼트에선 초록·노랑팀도 경기)
+    this.maxExtra = opt.maxExtra ?? BB_MAX_EXTRA;
+    this.label = opt.label || '';
     this.teams = [0, 1].map(idx => ({ idx, order: [], up: 0, pitcher: null, score: 0, runs: [] }));
     teamSplit(ids, 2, assign).forEach((list, i) => this.teams[i].order.push(...list));
     this.pTeam = new Map();
@@ -1844,7 +1884,7 @@ class BaseballSim {
       } else {
         if (this.inning >= this.innings) {
           // 동점이면 연장전 (최대 BB_MAX_EXTRA회까지, 그래도 같으면 무승부)
-          if (this.teams[0].score !== this.teams[1].score || this.inning >= this.innings + BB_MAX_EXTRA) return this.finish();
+          if (this.teams[0].score !== this.teams[1].score || this.inning >= this.innings + this.maxExtra) return this.finish();
         }
         this.half = 0; this.inning++;
       }
@@ -4293,11 +4333,11 @@ class Stage {
       // AI 수비수 캐릭터 준비 (회색 유니폼 + 팀 색 원)
       const aiNeed = new Set(fp.filter(f => f.ai).map(f => f.id));
       for (const id of [...this.avatars.keys()]) if (id.startsWith('ai:') && !aiNeed.has(id)) this.removeAvatar(id);
-      for (const id of aiNeed) this.ensureAvatar(id, { u: 5, ex: 1, sk: (id.length + +id.slice(-1)) % 4, hc: 0, g: 0, eb: 0, n: -1 }, 'AI', 0, TEAM_COLORS[sim.fieldTeam.idx]);
+      for (const id of aiNeed) this.ensureAvatar(id, { u: 5, ex: 1, sk: (id.length + +id.slice(-1)) % 4, hc: 0, g: 0, eb: 0, n: -1 }, 'AI', 0, bbTC(sim, sim.fieldTeam.idx));
       const bk = `${sim.inning}|${sim.half}|${sim.teams[0].score}|${sim.teams[1].score}|${sim.outs}`;
       if (this.board && this.board.key !== bk) {
         this.board.key = bk;
-        this.drawBoard([`${sim.inning}회${sim.half === 0 ? '초' : '말'}  ·  ${sim.outs} OUT`, `${TEAM_NAMES[0]} ${sim.teams[0].score} : ${sim.teams[1].score} ${TEAM_NAMES[1]}`, '⚾ 우리 반 야구']);
+        this.drawBoard([`${sim.inning}회${sim.half === 0 ? '초' : '말'}  ·  ${sim.outs} OUT`, `${bbTN(sim, 0)} ${sim.teams[0].score} : ${sim.teams[1].score} ${bbTN(sim, 1)}`, sim.label || '⚾ 우리 반 야구']);
       }
       const faceHome = (x, z) => Math.atan2(-x, -z);
       const PL = this.bbPlay, rel = PL ? this.time - PL.t0 : -1;
@@ -4785,7 +4825,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1215-0001';
+const BUILD = '1215-1128';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -5203,6 +5243,7 @@ async function startHost() {
         <div class="controls">
           <div class="seg" id="gameSeg"><button data-g="relay" class="on">🏃 이어달리기</button><button data-g="sprint">⏱️ 100m 달리기</button><button data-g="dodge">🏐 피구</button><button data-g="baseball">⚾ 야구</button><button data-g="tug">🪢 줄다리기</button><button data-g="chase">🚓 경찰과 도둑</button><button data-g="swim">🏊 수영</button><button data-g="jump">🦘 단체 줄넘기</button></div>
           <div class="seg" id="teamSeg"><span>팀 수</span><button data-n="2">2</button><button data-n="3">3</button><button data-n="4" class="on">4</button></div>
+          <div class="seg" id="innSeg"><span>이닝</span><button data-i="1">1이닝</button><button data-i="2">2이닝</button><button data-i="3" class="on">3이닝</button></div>
           <div class="seg" id="tmSeg"><span>팀 구성</span><button data-t="auto" class="on">🎲 자동(랜덤)</button><button data-t="hand">✋ 선생님이 직접</button></div>
           <div class="seg" id="skSeg"><span>종목</span><button data-k="flat" class="on">🏃 100m</button><button data-k="hurdle">🚧 허들</button></div>
           <div class="seg" id="spSeg"><span>방식</span><button data-s="all" class="on">🏃 한 번에 다 같이</button><button data-s="heats">🏅 예선 → 결승</button></div>
@@ -5263,6 +5304,7 @@ async function startHost() {
 
   const players = new Map(); // id -> {id,name,bot,conn,connected}
   const kicked = new Set();
+  let bbTeams = 2, bbInn = 3, cup = null; // ⚾ 야구: 팀 수(3팀 이상이면 토너먼트), 이닝 수
   let sim = null, mode = 'relay', teamCount = 4, code = '', teamHand = false, sprintMode = 'all', sprintKind = 'flat';
   let gameIds = [];
   let practiceOn = true; try { practiceOn = localStorage.getItem('pe3d-prac') !== '0'; } catch (e) { }
@@ -5273,7 +5315,7 @@ async function startHost() {
   const CHASE_COLORS = ['#1d4ed8', '#f59e0b'], CHASE_NAMES = ['👮 경찰', '🦹 도둑'];
   const RULES = {
     relay: '왕복 이어달리기! 내 차례가 되면 폰이 진동해요. <b>왼발·오른발 버튼을 양손으로 빠르게</b> 두드리거나 <b>폰을 꼭 쥐고 제자리 뛰기</b>를 하면 빨리 달려요. 차례가 아닌 친구는 <b>응원</b>하면 우리 팀이 조금 빨라져요!',
-    baseball: '두 팀 미니 야구 3이닝! <b>투수</b>는 폰에서 구종·코스를 고르고 힘 게이지로 던져요. <b>타자</b>는 공이 들어오는 순간 스윙! 볼이면 참아도 돼요. 수비와 주루는 자동이에요. 투수 교체는 경기 중 왼쪽 아래 메뉴에서.',
+    baseball: '미니 야구! <b>투수</b>는 폰에서 구종·코스를 고르고 힘 게이지로 던져요. <b>타자</b>는 공이 들어오는 순간 스윙! 볼이면 참아도 돼요. 수비와 주루는 자동이에요. 투수 교체는 경기 중 왼쪽 아래 메뉴에서.',
     sprint: '모두 함께 100m 달리기! 출발 신호가 나면 <b>왼발·오른발 버튼을 양손으로 빠르게</b> 두드리거나 <b>폰을 꼭 쥐고 제자리 뛰기</b>! 결승선을 통과하는 순간 <b>내 기록(초)</b>이 찍혀요.',
     swim: '50m 자유형! “준비… 차렷…” 뒤 <b>삑!</b> 소리가 나면 <b>🏊 다이빙</b>을 눌러 출발 (빨리 누를수록 멀리 뛰어들어요, 미리 누르면 부정 출발!). 그다음 <b>왼팔 · 오른팔을 번갈아</b> 눌러 헤엄쳐요. 같은 팔을 두 번 누르면 첨벙! 느려져요. 큰 화면 내 캐릭터 머리 위 <b>산소 게이지</b>가 빨개지거나 <b>😵 숨!</b>이 뜨면 <b>🫧 숨쉬기</b>를 눌러요!',
     hurdle: '100m 허들! 달리기 버튼을 연타하다가 허들 앞에서 <b>⤴ 점프</b>를 눌러 넘어요. 큰 화면에서 내 캐릭터가 <b>노란 구역</b>에 들어서면 머리 위에 <b>⤴ 점프!</b>가 떠요 — 폰은 안 봐도 돼요. 허들에 걸리면 넘어져서 느려져요! (예선 → 결승도 가능)',
@@ -5288,7 +5330,7 @@ async function startHost() {
     if (sim?.type === 'dodge') { const q = sim.p.get(id); if (q) return TEAM_COLORS[q.team]; }
     if (sim?.type === 'tug' || sim?.type === 'jump') { const t = sim.pTeam.get(id); if (t !== undefined) return TEAM_COLORS[t]; }
     if (sim?.type === 'chase') { const t = sim.pTeam.get(id); if (t !== undefined) return CHASE_COLORS[t]; }
-    if (sim?.type === 'baseball') { const t = sim.pTeam.get(id); if (t !== undefined) return TEAM_COLORS[t]; }
+    if (sim?.type === 'baseball') { const t = sim.pTeam.get(id); if (t !== undefined) return bbTC(sim, t); if (cup) { const ct = cup.teams.find(x => x.ids.includes(id)); if (ct) return TEAM_COLORS[ct.ci]; } }
     if (!sim && teamHand && mode !== 'sprint' && mode !== 'swim' && handTeams.has(id)) return TEAM_COLORS[handTeams.get(id)];
     return null;
   };
@@ -5332,7 +5374,7 @@ async function startHost() {
     stage.lobbyTeam = hand ? (id => handTeams.get(id)) : null;
     stage.syncAvatars(players, teamColorOf);
   }
-  const nTeams = () => mode === 'relay' ? teamCount : 2;
+  const nTeams = () => mode === 'relay' ? teamCount : mode === 'baseball' ? bbTeams : 2;
   let handN = 0;
   function fillHandTeams() { // 아직 팀이 없거나 팀 수가 줄어든 학생은 인원이 적은 팀으로
     const n = nTeams();
@@ -5350,20 +5392,34 @@ async function startHost() {
   function setMode(m) {
     mode = m;
     for (const b of $('#gameSeg').querySelectorAll('button')) b.classList.toggle('on', b.dataset.g === m);
-    $('#teamSeg').style.display = m === 'relay' ? '' : 'none';
+    $('#teamSeg').style.display = m === 'relay' || m === 'baseball' ? '' : 'none';
+    $('#innSeg').style.display = m === 'baseball' ? '' : 'none';
+    const tcNow = m === 'baseball' ? bbTeams : teamCount;
+    for (const x of $('#teamSeg').querySelectorAll('button')) x.classList.toggle('on', +x.dataset.n === tcNow);
     $('#tmSeg').style.display = m === 'sprint' || m === 'swim' ? 'none' : '';
     $('#spSeg').style.display = m === 'sprint' || m === 'swim' ? '' : 'none';
     $('#prSeg').style.display = m === 'sprint' || m === 'swim' || m === 'tug' || m === 'jump' ? '' : 'none';
     $('#skSeg').style.display = m === 'sprint' ? '' : 'none';
     if (players.size) refreshLobby();
-    $('#rules').innerHTML = RULES[m];
+    $('#rules').innerHTML = RULES[m] + (m === 'baseball' ? bbRuleNote() : '');
   }
   $('#gameSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setMode(b.dataset.g); });
   $('#teamSeg').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
-    teamCount = +b.dataset.n;
+    if (mode === 'baseball') { bbTeams = +b.dataset.n; $('#rules').innerHTML = RULES.baseball + bbRuleNote(); }
+    else teamCount = +b.dataset.n;
     for (const x of $('#teamSeg').querySelectorAll('button')) x.classList.toggle('on', x === b);
     refreshLobby();
+  });
+  function bbRuleNote() {
+    const n = bbTeams, games = n === 2 ? 1 : n === 3 ? 2 : 3;
+    return n > 2 ? `<br>🏆 <b>${n}팀 토너먼트</b>: 팀과 대진을 랜덤으로 정해 ${n === 3 ? '준결승 → 결승 (한 팀은 부전승)' : '준결승 2경기 → 결승'}! 쉬는 팀은 관중석에서 응원해요. (모두 ${games}경기 · ${bbInn}이닝씩 · 약 ${games * bbInn * 3}~${games * bbInn * 5}분)` : `<br>⏱️ ${bbInn}이닝 · 약 ${bbInn * 3}~${bbInn * 5}분`;
+  }
+  $('#innSeg').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    bbInn = +b.dataset.i;
+    for (const x of $('#innSeg').querySelectorAll('button')) x.classList.toggle('on', x === b);
+    $('#rules').innerHTML = RULES.baseball + bbRuleNote();
   });
   $('#tmSeg').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
@@ -5657,6 +5713,11 @@ async function startHost() {
       st.name = p.name;
       st.me = idxOf(p.id); // 폰 화면에서 '내 캐릭터' 찾기용
       if (st.team != null) { st.tn = TEAM_NAMES[st.team]; st.tc = TEAM_COLORS[st.team]; }
+      if (sim && sim.type === 'baseball') {
+        if (st.team != null) { st.tn = bbTN(sim, st.team); st.tc = bbTC(sim, st.team); }
+        st.tns = [bbTN(sim, 0), bbTN(sim, 1)]; st.ni = sim.innings;
+        if (sim.cup) { st.cl = sim.label; if (st.spectator) { const ct = sim.cup.teams.find(t => t.ids.includes(p.id)); st.cn = ct ? `${TEAM_NAMES[ct.ci]} · 우리 팀 경기를 기다리는 중` : ''; } }
+      }
       const key = JSON.stringify(st);
       // 바뀌었을 때만 보내고, 연결 확인용으로 3초마다 한 번씩
       if (key !== p.lastKey || now - (p.lastSent || 0) > 3000) {
@@ -5711,8 +5772,88 @@ async function startHost() {
     document.querySelector('.bbSwap')?.remove();
     const assign = teamHand && m !== 'swim' ? (fillHandTeams(), handTeams) : null;
     gameIds = ids.slice();
-    sim = m === 'relay' ? new RelaySim(ids, teamCount, assign) : m === 'sprint' ? new SprintMeet(ids, sprintMode, sprintKind === 'hurdle', 'run', practiceOn) : m === 'swim' ? new SprintMeet(ids, sprintMode, false, 'swim', practiceOn) : m === 'chase' ? new ChaseSim(ids, assign) : m === 'baseball' ? new BaseballSim(ids, 3, assign) : m === 'tug' ? new TugSim(ids, assign, practiceOn) : m === 'jump' ? new JumpSim(ids, assign, practiceOn) : new DodgeSim(ids, assign);
+    cup = null;
+    if (m === 'baseball' && bbTeams > 2) {
+      if (ids.length < bbTeams * 2) { alert(`${bbTeams}팀 토너먼트는 ${bbTeams * 2}명 이상일 때 할 수 있어요.`); return; }
+      cup = makeCup(ids, bbTeams, assign, bbInn); cup.all = ids.slice();
+      showCupBoard(); return;
+    }
+    sim = m === 'relay' ? new RelaySim(ids, teamCount, assign) : m === 'sprint' ? new SprintMeet(ids, sprintMode, sprintKind === 'hurdle', 'run', practiceOn) : m === 'swim' ? new SprintMeet(ids, sprintMode, false, 'swim', practiceOn) : m === 'chase' ? new ChaseSim(ids, assign) : m === 'baseball' ? new BaseballSim(ids, bbInn, assign) : m === 'tug' ? new TugSim(ids, assign, practiceOn) : m === 'jump' ? new JumpSim(ids, assign, practiceOn) : new DodgeSim(ids, assign);
     if (m === 'sprint' && sprintMode === 'heats' && sim.mode !== 'heats') alert('예선은 6명 이상일 때 할 수 있어요. 이번엔 다 같이 뛰어요!');
+    enterGame(m);
+  }
+  // ⚾ 토너먼트: 대진표 (시작 전 · 경기 사이 · 우승 발표)
+  function cupTeamLine(t) { return t.ids.map(id => players.get(id)?.name || '?').join(' · '); }
+  function showCupBoard(last) {
+    const box = $('#result'); box.innerHTML = '';
+    const card = h('div', { class: 'card cupCard' });
+    const T = ci => cup.teams[ci];
+    const done = cup.cur >= cup.matches.length;
+    const champ = done ? cup.matches[cup.matches.length - 1].w : null;
+    card.append(h('h2', { text: done ? `👑 ${TEAM_NAMES[champ]} 우승!` : last ? `${last.w >= 0 ? `🏆 ${TEAM_NAMES[last.wci]} 승리!` : ''}` : '⚾ 야구 토너먼트 대진표' }));
+    if (last) card.append(h('p', { class: 'bbFinal', text: last.score + (last.how ? `  ·  ${last.how}` : '') }));
+    // 대진표
+    const br = h('div', { class: 'cupBr' });
+    cup.matches.forEach((mt, i) => {
+      const side = ci => ci == null ? h('div', { class: 'cupT tbd', text: '?' }) : h('div', { class: 'cupT' + (mt.w === ci ? ' win' : mt.w != null ? ' lose' : ''), style: `--c:${TEAM_COLORS[ci]}` }, h('b', { text: TEAM_NAMES[ci] }), mt.sc ? h('em', { text: String(mt.sc[mt.a === ci ? 0 : 1]) }) : '');
+      br.append(h('div', { class: 'cupM' + (i === cup.cur && !done ? ' now' : '') }, h('small', { text: mt.name + (i === cup.cur && !done ? ' · 다음 경기' : '') }), side(mt.a), h('span', { class: 'vs', text: 'vs' }), side(mt.b)));
+    });
+    if (cup.bye != null) br.append(h('p', { class: 'muted', text: `🎟️ ${TEAM_NAMES[cup.bye]}은 부전승으로 결승 직행!` }));
+    card.append(br);
+    if (!last) { // 처음엔 팀 명단도 보여 주기
+      const tl = h('div', { class: 'cupTeams' });
+      for (const t of cup.teams) tl.append(h('div', { class: 'rrow', style: `--c:${TEAM_COLORS[t.ci]}` }, h('b', { text: TEAM_NAMES[t.ci] }), h('small', { text: cupTeamLine(t) })));
+      card.append(tl);
+    }
+    let gained = '';
+    if (done) gained = recordCup();
+    if (gained) card.append(h('p', { class: 'tallyNote', text: `🏆 종합 메달판에 점수가 쌓였어요 · 지금 1위 ${gained}` }));
+    const btns = h('div', { class: 'btns' });
+    if (!done) { const nx = cup.matches[cup.cur]; btns.append(h('button', { class: 'big', text: `▶ ${nx.name} 시작 (${TEAM_NAMES[nx.a]} vs ${TEAM_NAMES[nx.b]})`, onclick: startCupMatch })); }
+    else btns.append(h('button', { class: 'big', text: '🔁 새 토너먼트', onclick: () => startGame('baseball') }), h('button', { class: 'big alt', text: '🏆 종합 메달판', onclick: () => showMedalBoard() }));
+    btns.append(h('button', { class: 'big alt', text: '🏠 로비로', onclick: toLobby }));
+    card.append(btns);
+    box.append(card); box.classList.remove('hidden');
+    if (done) { crowd.play('hr'); sfx.fanfare(); }
+  }
+  function startCupMatch() {
+    document.querySelector('.bbSwap')?.remove();
+    const mt = cup.matches[cup.cur];
+    const live = id => players.has(id) && (players.get(id).bot || players.get(id).connected);
+    const A = cup.teams[mt.a], B = cup.teams[mt.b];
+    const ids = [...A.ids.filter(live), ...B.ids.filter(live)];
+    const assign = new Map(); A.ids.forEach(id => assign.set(id, 0)); B.ids.forEach(id => assign.set(id, 1));
+    for (const id of [...stage.avatars.keys()]) if (/^ai:\d:/.test(id)) stage.removeAvatar(id); // 지난 경기 AI 수비수(다른 팀 색) 정리
+    gameIds = ids.slice();
+    sim = new BaseballSim(ids, cup.inn, assign, { tc: [mt.a, mt.b], maxExtra: 1, label: `${mt.name} · ${TEAM_NAMES[mt.a]} vs ${TEAM_NAMES[mt.b]}` });
+    sim.cup = cup;
+    enterGame('baseball');
+  }
+  function cupAfterMatch() { // 한 경기 끝: 승자 기록하고 다음 대진 채우기
+    const mt = cup.matches[cup.cur], d = cupDecide(sim);
+    mt.sc = [sim.teams[0].score, sim.teams[1].score]; mt.w = d.w === 0 ? mt.a : mt.b;
+    cup.cur++;
+    const fin = cup.matches[cup.matches.length - 1];
+    if (fin.from) { const ws = fin.from.map(i => cup.matches[i].w); if (fin.from.length === 2) { fin.a = ws[0] ?? null; fin.b = ws[1] ?? null; } else fin.a = ws[0] ?? null; }
+    return { w: d.w, wci: mt.w, how: d.how, score: `${TEAM_NAMES[mt.a]} ${mt.sc[0]} : ${mt.sc[1]} ${TEAM_NAMES[mt.b]}` };
+  }
+  function recordCup() { // 토너먼트 순위대로 종합 메달판에 (우승·준우승·4강)
+    if (cup._recorded) return ''; cup._recorded = true;
+    const fin = cup.matches[cup.matches.length - 1];
+    const rank = new Map(); rank.set(fin.w, 0); rank.set(fin.w === fin.a ? fin.b : fin.a, 1);
+    for (const t of cup.teams) if (!rank.has(t.ci)) rank.set(t.ci, 2);
+    const add = (id, k, v = 1) => { const p = players.get(id); if (!p || p.bot) return; const r = tP(p.name); r[k] += v; };
+    for (const t of cup.teams) {
+      const r = rank.get(t.ci);
+      for (const id of t.ids) { add(id, 'n'); add(id, 'pts', PTS.join + (PTS.relayP[r] || 0)); if (r === 0) add(id, 'w'); }
+      const TT = tally.T[t.ci]; TT.g++; TT.pts += PTS.relayT[r] || 0; if (r === 0) TT.w++;
+    }
+    tally.games.push({ k: 'baseball', t: Date.now(), mvp: '' });
+    saveTally();
+    const top = tallyRank()[0];
+    return top ? `${top.name} ${top.pts}점` : '';
+  }
+  function enterGame(m) {
     overShown = false; document.body.classList.remove('podium'); hidePractice();
     sfx.ambient(m === 'swim' ? 'pool' : (m === 'sprint' || m === 'relay') ? 'track' : null);
     if (m === 'relay') stage.buildRelay(sim); else if (m === 'sprint') stage.buildSprint(sim); else if (m === 'baseball') stage.buildBaseball(sim); else if (m === 'tug') stage.buildTug(sim); else if (m === 'jump') stage.buildJump(sim); else if (m === 'chase') stage.buildChase(sim); else if (m === 'swim') stage.buildSwim(sim); else stage.buildDodge(sim);
@@ -5725,6 +5866,7 @@ async function startHost() {
     buildHud();
   }
   function toLobby() {
+    cup = null;
     document.querySelector('.bbSwap')?.remove();
     sim = null;
     stage.buildLobby();
@@ -5759,9 +5901,9 @@ async function startHost() {
     } else if (sim.type === 'baseball') {
       hud.className = 'bbHud';
       const box = h('div', { class: 'bbBoard' });
-      const t0 = h('div', { class: 'bbTeam', style: `--c:${TEAM_COLORS[0]}` }, h('small', { text: TEAM_NAMES[0] }), h('b'));
+      const t0 = h('div', { class: 'bbTeam', style: `--c:${bbTC(sim, 0)}` }, h('small', { text: bbTN(sim, 0) }), h('b'));
       const inn = h('div', { class: 'bbInn' });
-      const t1 = h('div', { class: 'bbTeam', style: `--c:${TEAM_COLORS[1]}` }, h('small', { text: TEAM_NAMES[1] }), h('b'));
+      const t1 = h('div', { class: 'bbTeam', style: `--c:${bbTC(sim, 1)}` }, h('small', { text: bbTN(sim, 1) }), h('b'));
       const cnt = h('div', { class: 'bbCount' });
       const bases = h('div', { class: 'bbBases' }, h('i'), h('i'), h('i'));
       box.append(t0, inn, t1, cnt, bases);
@@ -5774,7 +5916,7 @@ async function startHost() {
         for (const id of sim.teams[ti].order) { const pl = players.get(id); sel.append(h('option', { value: id, text: pl ? pl.name : id })); }
         sel.value = sim.teams[ti].pitcher || '';
         sel.onchange = () => sim.setPitcher(ti, sel.value);
-        sw.append(h('label', { style: `--c:${TEAM_COLORS[ti]}` }, h('span', { text: TEAM_NAMES[ti] }), sel));
+        sw.append(h('label', { style: `--c:${bbTC(sim, ti)}` }, h('span', { text: bbTN(sim, ti) }), sel));
         return sel;
       });
       hud.append(box, who, pinfo);
@@ -5837,7 +5979,7 @@ async function startHost() {
       sim.bases.forEach((id, i) => e.bases[i].classList.toggle('on', !!id));
       const bp = players.get(sim.batter), pp = players.get(sim.fieldTeam.pitcher);
       e.who.textContent = `🏏 ${bp ? bp.name : '-'}  vs  🧢 ${pp ? pp.name : '-'}`;
-      e.who.style.setProperty('--c', TEAM_COLORS[sim.half]);
+      e.who.style.setProperty('--c', bbTC(sim, sim.half));
       if (sim.phase === 'aim') e.pinfo.textContent = `투수가 공을 고르는 중… ${Math.max(0, Math.ceil(12 - sim.timer))}`;
       else if (sim.pitch && sim.phase !== 'done') e.pinfo.textContent = `${BB.pitches[sim.pitch.k].name} ${sim.pitch.kmh}km/h`;
       e.sels.forEach((sel, ti) => { if (document.activeElement !== sel && sel.value !== sim.teams[ti].pitcher) sel.value = sim.teams[ti].pitcher; });
@@ -5965,10 +6107,10 @@ async function startHost() {
         case 'run': {
           stage.bbEvent?.(e, sim);
           sfx.tone(988, 0.12, 'triangle', 0.12); sfx.tone(1318, 0.18, 'triangle', 0.12, 0.12);
-          stage.spawnText(`+${e.n}점!`, 0, 3, -1, { scale: 1.4, color: TEAM_COLORS[e.team], stroke: '#fff', life: 2 });
+          stage.spawnText(`+${e.n}점!`, 0, 3, -1, { scale: 1.4, color: bbTC(sim, e.team), stroke: '#fff', life: 2 });
           break;
         }
-        case 'halfChange': stage.bbEvent?.(e, sim); bbMsg = e.extra ? `🔥 연장 ${e.inning}회${e.half === 0 ? '초' : '말'} — 2루 주자 두고 ${TEAM_NAMES[e.half]} 공격!` : `${e.inning}회${e.half === 0 ? '초' : '말'} — ${TEAM_NAMES[e.half]} 공격!`; bbMsgT = e.extra ? 3 : 2.2; sfx.whistle(); if (e.extra && e.half === 0) { crowd.play('double'); bgm.duck(2500); } break;
+        case 'halfChange': stage.bbEvent?.(e, sim); bbMsg = e.extra ? `🔥 연장 ${e.inning}회${e.half === 0 ? '초' : '말'} — 2루 주자 두고 ${bbTN(sim, e.half)} 공격!` : `${e.inning}회${e.half === 0 ? '초' : '말'} — ${bbTN(sim, e.half)} 공격!`; bbMsgT = e.extra ? 3 : 2.2; sfx.whistle(); if (e.extra && e.half === 0) { crowd.play('double'); bgm.duck(2500); } break;
         case 'pitcherChange': { const pl = players.get(e.id); bbMsg = `투수 교체: ${pl ? pl.name : ''}`; bbMsgT = 1.6; break; }
         case 'sfinish': {
           sfx.tone(e.rank <= 3 ? 1200 : 900, 0.12, 'triangle', 0.1);
@@ -6065,6 +6207,7 @@ async function startHost() {
     const q = sim.p && sim.p.get(id); return q ? q.team : -1;
   }
   function recordGame(sim) {
+    if (sim.cup) return ''; // 토너먼트는 마지막에 순위로 한 번에 기록
     if (sim._recorded) return ''; sim._recorded = true;
     const ids = gameIds.filter(id => players.has(id) && !players.get(id).bot); // 테스트 봇은 메달판에 안 올림
     if (!ids.length) return '';
@@ -6185,16 +6328,17 @@ async function startHost() {
         card.append(row);
       }
     } else if (sim.type === 'baseball') {
+      if (sim.cup) { overShown = true; const r = cupAfterMatch(); setTimeout(() => showCupBoard(r), 0); return; }
       const w = sim.winner;
-      card.append(h('h2', { text: w < 0 ? '🤝 무승부!' : `🏆 ${TEAM_NAMES[w]} 승리!` }));
-      card.append(h('p', { class: 'bbFinal', text: `${TEAM_NAMES[0]} ${sim.teams[0].score} : ${sim.teams[1].score} ${TEAM_NAMES[1]}` }));
+      card.append(h('h2', { text: w < 0 ? '🤝 무승부!' : `🏆 ${bbTN(sim, w)} 승리!` }));
+      card.append(h('p', { class: 'bbFinal', text: `${bbTN(sim, 0)} ${sim.teams[0].score} : ${sim.teams[1].score} ${bbTN(sim, 1)}` }));
       const arr = [...sim.stats.entries()].map(([id, st]) => ({ id, ...st, v: st.hr * 4 + st.rbi * 2 + st.h + st.k })).filter(x => x.v > 0).sort((a, b) => b.v - a.v).slice(0, 4);
       if (arr.length) {
         card.append(h('h3', { text: '⭐ 오늘의 활약' }));
         for (const x of arr) {
           const p = players.get(x.id);
           const bits = [x.hr && `홈런 ${x.hr}`, x.h && `안타 ${x.h}`, x.rbi && `타점 ${x.rbi}`, x.k && `탈삼진 ${x.k}`].filter(Boolean).join(' · ');
-          card.append(h('div', { class: 'rrow', style: `--c:${TEAM_COLORS[sim.pTeam.get(x.id)]}` }, h('b', { text: '⚾' }), h('span', { text: p ? p.name : '?' }), h('small', { text: bits })));
+          card.append(h('div', { class: 'rrow', style: `--c:${bbTC(sim, sim.pTeam.get(x.id))}` }, h('b', { text: '⚾' }), h('span', { text: p ? p.name : '?' }), h('small', { text: bits })));
         }
       }
     } else if (sim.type === 'sprint' || sim.type === 'swim') {
@@ -7252,15 +7396,15 @@ function startController(code) {
   function updBaseball(s) {
     if (s.cel && s.cel[1] !== lastCel) { const first = lastCel === 0 && s.sub !== 'result'; lastCel = s.cel[1]; if (!first) celebrate(s.cel[0]); }
     const prev = last.g === 'baseball' ? last : {};
-    const tn = TEAM_NAMES[s.team] || '', inn = `${(s.inn || 1) > 3 ? '연장 ' : ''}${s.inn || 1}회${s.top ? '초' : '말'}`;
+    const tn = s.tn || TEAM_NAMES[s.team] || '', tns = s.tns || TEAM_NAMES, inn = `${(s.inn || 1) > (s.ni || 3) ? '연장 ' : ''}${s.inn || 1}회${s.top ? '초' : '말'}`;
     B.top.innerHTML = '';
     if (!s.spectator) {
-      B.top.append(h('b', { text: tn }), h('span', { text: `${inn} · ${TEAM_NAMES[0]} ${s.sc[0]} : ${s.sc[1]} ${TEAM_NAMES[1]}` }), h('span', { class: 'cnt', text: `B${s.b} S${s.s} O${s.o}` }));
+      B.top.append(h('b', { text: tn }), h('span', { text: `${inn} · ${tns[0]} ${s.sc[0]} : ${s.sc[1]} ${tns[1]}` }), h('span', { class: 'cnt', text: `B${s.b} S${s.s} O${s.o}` }));
     }
     const show = (el, on) => el.classList.toggle('hidden', !on);
     let title = '', sub = s.msg || '';
-    if (s.spectator) { title = '이번 경기는 응원만!'; sub = '다음 경기부터 함께해요'; }
-    else if (s.sub === 'countdown') title = '곧 경기 시작! ⚾';
+    if (s.spectator) { title = s.cn ? '📣 지금은 응원 타임!' : '이번 경기는 응원만!'; sub = s.cn ? `${s.cl || ''} · ${s.cn}` : '다음 경기부터 함께해요'; }
+    else if (s.sub === 'countdown') title = s.cl ? `곧 ${s.cl.split(' · ')[0]} 시작! ⚾` : '곧 경기 시작! ⚾';
     else if (s.sub === 'done') title = s.win === -1 ? '🤝 무승부!' : s.win === s.team ? '🏆 우리 팀 승리!' : '😢 아쉽게 졌어요!';
     else if (s.role === 'bat') title = s.sub === 'aim' ? '🏏 내 타석! 링이 공에 딱 맞을 때 스윙' : s.sub === 'flight' ? '공이 온다! ▼가 초록칸에 오면 스윙!' : '🏏 타석';
     else if (s.role === 'pitch') title = s.sub === 'aim' ? (B.thrown ? '🧢 던졌어요!' : `🧢 내가 투수! (${s.aim}초)`) : '🧢 투구 완료';
