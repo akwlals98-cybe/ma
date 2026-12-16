@@ -947,7 +947,7 @@ const JUMP_ZONE = [2.0, 5.5]; // 허들 앞 이 거리(m) 안에서 점프하면
 function inJumpZone(sim, q) { const s = sim.cur || sim; const h = s.nextHurdle ? s.nextHurdle(q) : -1; if (h < 0) return false; const d = h - q.pos; return d >= JUMP_ZONE[0] && d <= JUMP_ZONE[1]; }
 
 /* ---------- 수영 50m 자유형: 출발 신호에 다이빙 → 왼팔·오른팔 번갈아 젓기 + 숨쉬기 ---------- */
-const SWIM = { LEN: 50, GAIN: 0.5, VMAX: 3.4, DRAG: 0.95, O2_USE: 0.055, BREATH_T: 0.35, LOW_V: 0.9, LIMIT: 75 };
+const SWIM = { LEN: 50, GAIN: 0.5, VMAX: 3.4, DRAG: 0.95, O2_USE: 0.055, BREATH_T: 0.25, BREATH_DEC: 0.7, BREATH_GAIN: 0.6, LOW_V: 0.9, LIMIT: 75 }; // 숨: 실제 자유형처럼 팔 젓기 흐름 속에서 고개만 살짝 (짧고 약하게 감속)
 class SwimSim {
   constructor(ids, lanes) {
     this.type = 'swim';
@@ -972,10 +972,10 @@ class SwimSim {
     q.vel = 1.6 + good * 1.6; q.pos = 1.5 + good * 2.5; q.good = good;
     this.events.push({ type: 'dive', id, react: this.time, fs: q.fs });
   }
-  step(id) { // 올바르게 번갈아 저은 한 번 (판정은 폰에서)
-    const q = this.r.get(id); if (!q || !q.dove || q.fin || q.breathT > 0) return;
+  step(id) { // 올바르게 번갈아 저은 한 번 (판정은 폰에서) — 숨 쉬는 중에도 젓기는 이어짐 (조금 약하게)
+    const q = this.r.get(id); if (!q || !q.dove || q.fin) return;
     q.strokes++;
-    q.vel = Math.min(SWIM.VMAX, q.vel + SWIM.GAIN * (q.o2 > 0 ? 1 : 0.35));
+    q.vel = Math.min(SWIM.VMAX, q.vel + SWIM.GAIN * (q.o2 > 0 ? 1 : 0.35) * (q.breathT > 0 ? SWIM.BREATH_GAIN : 1));
     q.o2 = Math.max(0, q.o2 - SWIM.O2_USE);
   }
   bad(id) { const q = this.r.get(id); if (!q || !q.dove || q.fin) return; q.bad++; q.vel *= 0.8; }
@@ -990,7 +990,7 @@ class SwimSim {
       if (!q.dove) { if (this.time > (q.fs ? 3.5 : 2.2)) this.dive(q.id); continue; } // 안 누르면 늦게 자동 출발
       if (q.fin) continue;
       q.diveT += dt;
-      if (q.breathT > 0) { q.breathT = Math.max(0, q.breathT - dt); q.vel *= Math.exp(-2.5 * dt); }
+      if (q.breathT > 0) { q.breathT = Math.max(0, q.breathT - dt); q.vel *= Math.exp(-SWIM.BREATH_DEC * dt); }
       q.vel *= Math.exp(-SWIM.DRAG * dt);
       if (q.o2 <= 0) q.vel = Math.min(q.vel, SWIM.LOW_V);
       q.pos += q.vel * dt;
@@ -2334,7 +2334,7 @@ class Stage {
     const gasp = show('indGasp', hasO2 && o2 <= 0.01 && !tg.br, () => { const s = this.textSprite('😵 숨!', { size: 48, scale: 0.5, bg: '#dc2626' }); s.userData.s0 = s.scale.clone(); return s; });
     if (gasp) gasp.position.set(0, 3.05 + iy, iz);
     if (gasp) gasp.scale.copy(gasp.userData.s0).multiplyScalar(pulse);
-    const br = show('indBr', hasO2 && !!tg.br, () => this.textSprite('🫧 후~', { size: 48, scale: 0.45, bg: '#0284c7' }));
+    const br = show('indBr', hasO2 && (!!tg.br || (u.brHold || 0) > 0), () => this.textSprite('🫧 후~', { size: 48, scale: 0.45, bg: '#0284c7' }));
     if (br) br.position.set(0, 3.05 + iy, iz);
   }
 
@@ -2841,7 +2841,8 @@ class Stage {
     aR.rotation.set((p + Math.PI) % (Math.PI * 2), 0, -0.25);
     lL.rotation.x = Math.sin(p * 4) * 0.35; lR.rotation.x = -Math.sin(p * 4) * 0.35;
     // 숨쉬기: 몸을 옆으로 굴리면서 고개를 옆으로 돌려 입을 물 밖으로 (오른쪽 호흡)
-    u.brA = (u.brA || 0) + ((tg.br ? 1 : 0) - (u.brA || 0)) * Math.min(1, dt * 14);
+    u.brHold = tg.br ? 0.5 : Math.max(0, (u.brHold || 0) - dt); // 화면에는 숨쉬는 모습을 0.5초 보여 줌 (실제 감속은 더 짧음)
+    u.brA = (u.brA || 0) + ((u.brHold > 0 ? 1 : 0) - (u.brA || 0)) * Math.min(1, dt * 14);
     const b = u.brA;
     u.inner.rotation.z = 0;
     u.inner.rotation.y = Math.sin(p) * 0.22 * (1 - b) - b * 0.75; // 평소엔 스트로크 따라 살짝 롤링
@@ -5079,7 +5080,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1216-1043';
+const BUILD = '1216-1100';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
