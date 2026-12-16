@@ -464,6 +464,18 @@ body.lobbyMode #lobbyPanel .listHead button{font-size:12px;padding:6px 9px}
 .cupT.tbd { background: rgba(255,255,255,.1); justify-content: center; opacity: .7; }
 .cupM .vs { font-weight: 900; opacity: .7; }
 .cupTeams .rrow small { white-space: normal; text-align: left; }
+/* 출발 신호: 화면 전체가 번쩍 + 거대한 글자 */
+#goFlashFx{position:fixed;inset:0;pointer-events:none;z-index:60;display:grid;place-items:center;opacity:0}
+#goFlashFx b{font-size:30vh;font-weight:900;color:#facc15;-webkit-text-stroke:.012em #7c2d12;text-shadow:0 .9vh 0 #7c2d12,0 0 4vh rgba(0,0,0,.5);white-space:nowrap;letter-spacing:-.02em}
+#goFlashFx.on{animation:goFx 1.3s ease-out forwards}
+#goFlashFx.on b{animation:goTx 1.3s cubic-bezier(.2,1.6,.4,1) forwards}
+#goFlashFx.ph{background:#16a34a}
+#goFlashFx.ph b{font-size:15vw;color:#fff;-webkit-text-stroke:0;text-shadow:0 4px 0 rgba(0,0,0,.25)}
+@keyframes goFx{0%{opacity:1;background-color:rgba(255,255,255,.95)}12%{background-color:rgba(255,255,255,.35)}70%{opacity:1;background-color:rgba(255,255,255,0)}100%{opacity:0}}
+#goFlashFx.ph.on{animation:goFxPh .9s ease-out forwards}
+@keyframes goFxPh{0%{opacity:.92}40%{opacity:.6}100%{opacity:0}}
+@keyframes goTx{0%{transform:scale(.3)}25%{transform:scale(1.15)}45%{transform:scale(1)}100%{transform:scale(1.05)}}
+@media (prefers-reduced-motion:reduce){#goFlashFx.on b{animation:none}}
 </style>
 </head>
 <body>
@@ -5067,7 +5079,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1216-0938';
+const BUILD = '1216-0944';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -5121,7 +5133,7 @@ const sfx = {
     const t0 = c.currentTime + 0.01;
     if (!this.gunBus) {
       const lim = c.createDynamicsCompressor(); lim.threshold.value = -4; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.15;
-      const pre = c.createGain(); pre.gain.value = 3.6; pre.connect(lim); const post = c.createGain(); post.gain.value = 0.82; lim.connect(post); post.connect(this.dest());
+      const pre = c.createGain(); pre.gain.value = 3.6; pre.connect(lim); const post = c.createGain(); post.gain.value = 0.74; lim.connect(post); post.connect(this.dest());
       // 경기장 울림: 짧게 감쇠하는 잡음으로 만든 잔향
       const len = Math.floor(c.sampleRate * 1.6), ir = c.createBuffer(2, len, c.sampleRate);
       for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) { const tt = i / c.sampleRate; d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2) * (tt < 0.012 ? 0 : 1); } }
@@ -5129,6 +5141,7 @@ const sfx = {
       this.gunBus = { pre, conv };
     }
     const { pre, conv } = this.gunBus;
+    this._lastPre = pre;
     const shot = (delay, vol, bright) => {
       const t = t0 + delay;
       // 1) 날카로운 '탁' (고음 파열)
@@ -5148,8 +5161,23 @@ const sfx = {
       o.connect(g3); g3.connect(pre); o.start(t); o.stop(t + 0.27);
     };
     shot(0, 1, 1200);
-    shot(0.21, 0.22, 2200); // 관중석 메아리
-    shot(0.47, 0.1, 2800);  // 더 먼 메아리
+    // 노트북·TV 스피커에서 제일 잘 들리는 2~3kHz 대역을 길게 한 번 더 ("타-앙")
+    { const n = this.wnoise(), f = c.createBiquadFilter(), g = c.createGain(); f.type = 'bandpass'; f.frequency.value = 2400; f.Q.value = 0.6;
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.9, t0 + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.55);
+      n.connect(f).connect(g); g.connect(pre); g.connect(conv); n.start(t0, Math.random()); n.stop(t0 + 0.6); }
+    shot(0.21, 0.32, 2000); // 관중석 메아리
+    shot(0.47, 0.15, 2600); // 더 먼 메아리
+  },
+  // 🔊 수영 출발 전자음 "삐-익!" (올림픽 수영장의 출발 신호기처럼 크고 또렷하게)
+  horn() {
+    const c = this.ctx; if (!c) return;
+    const out = (() => { if (this.hornBus) return this.hornBus; const lim = c.createDynamicsCompressor(); lim.threshold.value = -4; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.1; const pre = c.createGain(); pre.gain.value = 2.4; const post = c.createGain(); post.gain.value = 0.85; pre.connect(lim); lim.connect(post); post.connect(this.dest()); return (this.hornBus = pre); })();
+    const t0 = c.currentTime + 0.01, len = 0.75;
+    for (const [f, type, v] of [[1046, 'square', 0.5], [1052, 'sawtooth', 0.35], [2093, 'square', 0.12], [523, 'triangle', 0.4]]) {
+      const o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(v, t0 + 0.01); g.gain.setValueAtTime(v, t0 + len - 0.06); g.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
+      o.connect(g); g.connect(out); o.start(t0); o.stop(t0 + len + 0.02);
+    }
   },
   // 물 첨벙 (size 0~1: 클수록 크고 낮게)
   splash(size = 0.4, delay = 0) {
@@ -5545,9 +5573,9 @@ const bgm = {
   },
   next() { this.play(this.idx + 1); },
   stop() { this.audio.pause(); this.audio.removeAttribute('src'); },
-  duck(ms) {
-    // 카운트다운·호루라기가 잘 들리도록 잠깐 음악 줄이기
-    this.duckLevel = 0.3; this.apply();
+  duck(ms, level = 0.3) {
+    // 카운트다운·호루라기가 잘 들리도록 잠깐 음악 줄이기 (출발 직전엔 거의 무음)
+    this.duckLevel = Math.min(level, this.duckLevel < 1 ? this.duckLevel : 1); this.apply();
     clearTimeout(this.duckTimer);
     this.duckTimer = setTimeout(() => { this.duckLevel = 1; this.apply(); }, ms);
   },
@@ -6382,18 +6410,23 @@ async function startHost() {
     }
     const center = $('#center');
     if (sim.phase === 'countdown') center.textContent = Math.max(1, Math.ceil(sim.count));
-    else if (goFlash > 0) center.textContent = sim.type === 'baseball' ? '플레이 볼!' : '출발!';
+    else if (goFlash > 0) center.textContent = sim.type === 'baseball' ? '플레이 볼!' : (sim.type === 'sprint' || sim.type === 'swim' || sim.type === 'relay') ? '' : '출발!';
     else if (bbMsgT > 0) center.textContent = bbMsg;
     else if (sim.phase === 'break') center.textContent = '';
     else center.textContent = '';
     center.classList.toggle('small', (sim.type === 'baseball' || sim.type === 'sprint' || sim.type === 'swim' || sim.type === 'tug' || sim.type === 'chase' || sim.type === 'jump') && (goFlash > 0 || bbMsgT > 0));
   }
 
+  function bigGo(text) { // 큰 화면: 하얗게 번쩍 + 거대한 글자 (소리를 못 들어도 눈으로 바로 알게)
+    let f = document.getElementById('goFlashFx'); if (!f) { f = h('div', { id: 'goFlashFx' }); document.body.append(f); }
+    f.innerHTML = ''; f.append(h('b', { text })); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
+    clearTimeout(f._t); f._t = setTimeout(() => f.classList.remove('on'), 1400);
+  }
   function handleEvents(evs) {
     for (const e of evs) {
       switch (e.type) {
-        case 'beep': sfx.beep(); bgm.duck(1300); break;
-        case 'go': if (sim.type === 'sprint' || sim.type === 'relay' || sim.type === 'swim') { sfx.gun(); bgm.duck(2600); } else sfx.go(); goFlash = 0.9; stage.coachDo(sim.type === 'sprint' || sim.type === 'swim' ? 'start' : 'whistle'); break;
+        case 'beep': sfx.beep(); if (sim.type === 'sprint' || sim.type === 'relay') bgm.duck(1500, 0.08); else bgm.duck(1300); break;
+        case 'go': if (sim.type === 'swim') { sfx.horn(); bgm.duck(2500, 0.1); bigGo('삐- 출발!'); } else if (sim.type === 'sprint' || sim.type === 'relay') { sfx.gun(); bgm.duck(2500, 0.1); bigGo('탕!'); } else sfx.go(); goFlash = 0.9; stage.coachDo(sim.type === 'sprint' || sim.type === 'swim' ? 'start' : 'whistle'); break;
         case 'handoff': {
           sfx.pass();
           const pos = stage.avatarPos(e.to);
@@ -6515,8 +6548,8 @@ async function startHost() {
         case 'tag': { sfx.tone(300, 0.2, 'sawtooth', 0.09); const pp = players.get(e.thief); bbMsg = `🚨 ${pp ? pp.name : '도둑'} 체포!`; bbMsgT = 1.4; const pos = stage.avatarPos?.(e.thief); if (pos) stage.spawnRing?.(pos.x, pos.z, '#1d4ed8'); break; }
         case 'rescue': { sfx.tone(660, 0.12, 'triangle', 0.1); sfx.tone(880, 0.16, 'triangle', 0.1, 0.12); const a = players.get(e.by), b = players.get(e.freed); bbMsg = `🔓 ${a ? a.name : ''} → ${b ? b.name : ''} 구출!`; bbMsgT = 1.6; break; }
         case 'hurdleHit': sfx.clank(); break;
-        case 'swimReady': bbMsg = '준비…'; bbMsgT = 2.2; sfx.umpire('준비', false); break;
-        case 'swimSet': bbMsg = '차렷!'; bbMsgT = 3.5; sfx.umpire('차렷', false); break;
+        case 'swimReady': bbMsg = '준비…'; bbMsgT = 2.2; sfx.umpire('준비', false); bgm.duck(6000, 0.15); break;
+        case 'swimSet': bbMsg = '차렷!'; bbMsgT = 3.5; sfx.umpire('차렷', false); bgm.duck(5000, 0.05); break;
         case 'falseStart': { const pp = players.get(e.id); bbMsg = `⚠️ ${pp ? pp.name : ''} 부정 출발!`; bbMsgT = 1.5; sfx.tone(200, 0.3, 'sawtooth', 0.08); break; }
         case 'dive': sfx.splash(0.9, 0.32); break;
         case 'roundStart': bbMsg = `${e.round}판 준비!`; bbMsgT = 1.5; break;
@@ -7001,6 +7034,12 @@ function startController(code) {
   // 아이폰은 진동이 안 돼서 화면 번쩍임으로 차례를 알려줌
   function flash() { root.classList.remove('flash'); void root.offsetWidth; root.classList.add('flash'); }
   function buzz(p) { try { navigator.vibrate?.(p); } catch (e) { } }
+  function goBuzz(text) { // 폰: 길게 부르르 + 화면 초록으로 번쩍 (소리가 꺼져 있어도 알 수 있게)
+    buzz([350, 80, 350]);
+    let f = document.getElementById('goFlashFx'); if (!f) { f = h('div', { id: 'goFlashFx', class: 'ph' }); document.body.append(f); }
+    f.innerHTML = ''; f.append(h('b', { text })); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
+    clearTimeout(f._t); f._t = setTimeout(() => f.classList.remove('on'), 1400);
+  }
 
   /* 화면 그리기 */
   const DEBUG = /[?&]debug/.test(location.search);
@@ -7079,9 +7118,9 @@ function startController(code) {
   function phoneSfx(s, p) {
     if (!p || s.g !== p.g) return;
     if (s.count && s.count !== p.count) sfx.beep();
-    if (s.g === 'sprint') { if (s.sub === 'race' && p.sub !== 'race') sfx.pistol(); if (s.fin && !p.fin) sfx.ding(); if (s.stun && !p.stun) sfx.clank(); }
-    if (s.g === 'relay') { if (s.role === 'running' && p.role !== 'running') sfx.pistol(); }
-    if (s.g === 'swim') { if (s.sub === 'race' && p.sub && p.sub !== 'race') sfx.gun(); if (s.fs && !p.fs) sfx.tone(200, 0.35, 'sawtooth', 0.08); if (s.fin && !p.fin) { sfx.splash(0.6); sfx.ding(); } }
+    if (s.g === 'sprint') { if (s.sub === 'race' && p.sub !== 'race') { sfx.gun(); goBuzz('탕! 출발!'); } if (s.fin && !p.fin) sfx.ding(); if (s.stun && !p.stun) sfx.clank(); }
+    if (s.g === 'relay') { if (s.role === 'running' && p.role !== 'running') { sfx.gun(); goBuzz('달려!'); } }
+    if (s.g === 'swim') { if (s.sub === 'race' && p.sub && p.sub !== 'race') { sfx.horn(); goBuzz('출발! 다이빙!'); } if (s.fs && !p.fs) sfx.tone(200, 0.35, 'sawtooth', 0.08); if (s.fin && !p.fin) { sfx.splash(0.6); sfx.ding(); } }
     if (s.g === 'chase') { if (s.sub === 'play' && p.sub !== 'play') sfx.go(); if (s.jail && !p.jail) sfx.tone(220, 0.35, 'sawtooth', 0.08); if (!s.jail && p.jail) sfx.ding(); }
     if (s.g === 'jump') { if (s.sub === 'turn' && p.sub !== 'turn') sfx.go(); if (s.res === 'miss' && p.res !== 'miss') sfx.tone(180, 0.25, 'sawtooth', 0.07); if (s.n > (p.n || 0) && s.n % 10 === 0) sfx.ding(); }
     if (s.g === 'tug') { if (s.sub === 'pull' && p.sub !== 'pull') sfx.go(); if (s.yc && !p.yc) sfx.tone(523, 0.1, 'square', 0.05); if (s.rw > 0 && p.rw === undefined) sfx.ding(); }
