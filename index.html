@@ -5067,7 +5067,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1216-0932';
+const BUILD = '1216-0938';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -5114,7 +5114,43 @@ const sfx = {
   // 발소리: 낮게 툭 (트랙 위를 달리는 느낌)
   step(v = 1) { this.burst(700 + Math.random() * 500, 180, 1.2, 0.5 * v * (0.7 + Math.random() * 0.5), 0.06); },
   // 출발 총성 "탕!"
-  pistol() { this.burst(3000, 400, 0.6, 0.9, 0.22, 'lowpass'); this.burst(1800, 800, 0.8, 0.5, 0.5, 'bandpass', 0.02); this.tone(90, 0.25, 'sine', 0.35); },
+  pistol() { this.gun(); },
+  // 🔫 올림픽 출발 총성 "탕!": 날카로운 파열음 + 묵직한 쿵 + 관중석에 부딪혀 돌아오는 메아리 (리미터로 크게, 안 깨지게)
+  gun() {
+    const c = this.ctx; if (!c) return;
+    const t0 = c.currentTime + 0.01;
+    if (!this.gunBus) {
+      const lim = c.createDynamicsCompressor(); lim.threshold.value = -4; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.15;
+      const pre = c.createGain(); pre.gain.value = 3.6; pre.connect(lim); const post = c.createGain(); post.gain.value = 0.82; lim.connect(post); post.connect(this.dest());
+      // 경기장 울림: 짧게 감쇠하는 잡음으로 만든 잔향
+      const len = Math.floor(c.sampleRate * 1.6), ir = c.createBuffer(2, len, c.sampleRate);
+      for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) { const tt = i / c.sampleRate; d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2) * (tt < 0.012 ? 0 : 1); } }
+      const conv = c.createConvolver(); conv.buffer = ir; const wet = c.createGain(); wet.gain.value = 0.35; conv.connect(wet); wet.connect(pre);
+      this.gunBus = { pre, conv };
+    }
+    const { pre, conv } = this.gunBus;
+    const shot = (delay, vol, bright) => {
+      const t = t0 + delay;
+      // 1) 날카로운 '탁' (고음 파열)
+      const n1 = this.wnoise(), f1 = c.createBiquadFilter(), g1 = c.createGain();
+      f1.type = 'highpass'; f1.frequency.value = bright;
+      g1.gain.setValueAtTime(0.0001, t); g1.gain.exponentialRampToValueAtTime(vol, t + 0.0015); g1.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+      n1.connect(f1).connect(g1); g1.connect(pre); g1.connect(conv); n1.start(t, Math.random()); n1.stop(t + 0.12);
+      // 2) 몸통 '앙' (중저음 폭발)
+      const n2 = this.wnoise(), f2 = c.createBiquadFilter(), g2 = c.createGain();
+      f2.type = 'lowpass'; f2.frequency.setValueAtTime(5000, t); f2.frequency.exponentialRampToValueAtTime(300, t + 0.3);
+      g2.gain.setValueAtTime(0.0001, t); g2.gain.exponentialRampToValueAtTime(vol * 0.9, t + 0.003); g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.38);
+      n2.connect(f2).connect(g2); g2.connect(pre); g2.connect(conv); n2.start(t, Math.random()); n2.stop(t + 0.42);
+      // 3) 가슴 울리는 '쿵'
+      const o = c.createOscillator(), g3 = c.createGain();
+      o.type = 'sine'; o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.2);
+      g3.gain.setValueAtTime(vol * 0.8, t); g3.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+      o.connect(g3); g3.connect(pre); o.start(t); o.stop(t + 0.27);
+    };
+    shot(0, 1, 1200);
+    shot(0.21, 0.22, 2200); // 관중석 메아리
+    shot(0.47, 0.1, 2800);  // 더 먼 메아리
+  },
   // 물 첨벙 (size 0~1: 클수록 크고 낮게)
   splash(size = 0.4, delay = 0) {
     const s = Math.max(0.1, Math.min(1, size));
@@ -6357,7 +6393,7 @@ async function startHost() {
     for (const e of evs) {
       switch (e.type) {
         case 'beep': sfx.beep(); bgm.duck(1300); break;
-        case 'go': if (sim.type === 'sprint' || sim.type === 'relay') sfx.pistol(); else sfx.go(); goFlash = 0.9; stage.coachDo(sim.type === 'sprint' || sim.type === 'swim' ? 'start' : 'whistle'); break;
+        case 'go': if (sim.type === 'sprint' || sim.type === 'relay' || sim.type === 'swim') { sfx.gun(); bgm.duck(2600); } else sfx.go(); goFlash = 0.9; stage.coachDo(sim.type === 'sprint' || sim.type === 'swim' ? 'start' : 'whistle'); break;
         case 'handoff': {
           sfx.pass();
           const pos = stage.avatarPos(e.to);
@@ -7045,7 +7081,7 @@ function startController(code) {
     if (s.count && s.count !== p.count) sfx.beep();
     if (s.g === 'sprint') { if (s.sub === 'race' && p.sub !== 'race') sfx.pistol(); if (s.fin && !p.fin) sfx.ding(); if (s.stun && !p.stun) sfx.clank(); }
     if (s.g === 'relay') { if (s.role === 'running' && p.role !== 'running') sfx.pistol(); }
-    if (s.g === 'swim') { if (s.sub === 'block' && p.sub !== 'block') sfx.go(); if (s.fs && !p.fs) sfx.tone(200, 0.35, 'sawtooth', 0.08); if (s.fin && !p.fin) { sfx.splash(0.6); sfx.ding(); } }
+    if (s.g === 'swim') { if (s.sub === 'race' && p.sub && p.sub !== 'race') sfx.gun(); if (s.fs && !p.fs) sfx.tone(200, 0.35, 'sawtooth', 0.08); if (s.fin && !p.fin) { sfx.splash(0.6); sfx.ding(); } }
     if (s.g === 'chase') { if (s.sub === 'play' && p.sub !== 'play') sfx.go(); if (s.jail && !p.jail) sfx.tone(220, 0.35, 'sawtooth', 0.08); if (!s.jail && p.jail) sfx.ding(); }
     if (s.g === 'jump') { if (s.sub === 'turn' && p.sub !== 'turn') sfx.go(); if (s.res === 'miss' && p.res !== 'miss') sfx.tone(180, 0.25, 'sawtooth', 0.07); if (s.n > (p.n || 0) && s.n % 10 === 0) sfx.ding(); }
     if (s.g === 'tug') { if (s.sub === 'pull' && p.sub !== 'pull') sfx.go(); if (s.yc && !p.yc) sfx.tone(523, 0.1, 'square', 0.05); if (s.rw > 0 && p.rw === undefined) sfx.ding(); }
