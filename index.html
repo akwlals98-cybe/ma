@@ -476,7 +476,7 @@ body.lobbyMode #lobbyPanel .listHead button{font-size:12px;padding:6px 9px}
 @keyframes goFxPh{0%{opacity:.92}40%{opacity:.6}100%{opacity:0}}
 @keyframes goTx{0%{transform:scale(.3)}25%{transform:scale(1.15)}45%{transform:scale(1)}100%{transform:scale(1.05)}}
 @media (prefers-reduced-motion:reduce){#goFlashFx.on b{animation:none}}
-.cupLabel{position:absolute;left:50%;bottom:100%;transform:translateX(-50%);margin-bottom:6px;white-space:nowrap;background:rgba(15,23,42,.8);color:#fde68a;font-weight:800;font-size:15px;padding:4px 12px;border-radius:999px}
+.cupLabel{position:absolute;left:50%;top:100%;transform:translateX(-50%);margin-top:34px;white-space:nowrap;background:rgba(15,23,42,.8);color:#fde68a;font-weight:800;font-size:15px;padding:4px 12px;border-radius:999px}
 </style>
 </head>
 <body>
@@ -502,6 +502,7 @@ function makeCup(ids, k, assign, innings, em = '⚾') {
 // 경기 결과 정리 (비기면 안타 수 → 그래도 같으면 동전 던지기)
 function cupDecide(sim) {
   if (sim.winner >= 0) return { w: sim.winner, how: '' };
+  if (sim.type === 'jump') return { w: Math.random() < 0.5 ? 0 : 1, how: '최고 기록·전체 횟수까지 같아서 🪙 동전 던지기로 결정' }; // 줄넘기는 최고기록→전체 횟수로 이미 비교됨
   if (sim.type === 'tug') { // 줄다리기 동점: 팀 전체가 당긴 횟수(1인당)로 → 같으면 동전
     const per = [0, 1].map(ti => { const m = [...sim.p.values()].filter(q => q.team === ti); return m.length ? m.reduce((a, q) => a + q.taps, 0) / m.length : 0; });
     if (Math.round(per[0]) !== Math.round(per[1])) return { w: per[0] > per[1] ? 0 : 1, how: `동점! 1인당 당긴 횟수 ${Math.round(per[0])} : ${Math.round(per[1])}로 결정` };
@@ -1237,8 +1238,9 @@ function jrAir(P) { return Math.max(0.34, Math.min(0.58, P * 0.62)); }
 // 팀 인원이 많을수록 한 번에 1명까지 실수해도 봐줌 (8명당 1명)
 function jrAllow(n) { return Math.floor(n / 8); }
 class JumpSim {
-  constructor(ids, assign, practice) {
+  constructor(ids, assign, practice, opt = {}) {
     this.type = 'jump';
+    this.tc = opt.tc || [0, 1]; this.label = opt.label || ''; // 토너먼트: 경기마다 다른 팀 색·이름
     this.events = [];
     this.p = new Map(); this.pTeam = new Map();
     const tl = teamSplit(ids, 2, assign);
@@ -3329,8 +3331,8 @@ class Stage {
     const ropes = [];
     lay.teams.forEach((l, ti) => {
       this.box(l.L + 1.2, 0.045, 3.6, ti === 0 ? '#e9b78c' : '#c9b3a0', l.cx, 0.07, 0);
-      this.box(l.L + 1.2, 0.07, 0.08, TEAM_COLORS[ti], l.cx, 0.09, 1.8); this.box(l.L + 1.2, 0.07, 0.08, TEAM_COLORS[ti], l.cx, 0.09, -1.8);
-      const tag = this.textSprite(TEAM_NAMES[ti], { size: 56, scale: 0.75, bg: TEAM_COLORS[ti] }); tag.position.set(l.cx, 0.6, 2.6); this.env.add(tag);
+      this.box(l.L + 1.2, 0.07, 0.08, bbTC(sim, ti), l.cx, 0.09, 1.8); this.box(l.L + 1.2, 0.07, 0.08, bbTC(sim, ti), l.cx, 0.09, -1.8);
+      const tag = this.textSprite(bbTN(sim, ti), { size: 56, scale: 0.75, bg: bbTC(sim, ti) }); tag.position.set(l.cx, 0.6, 2.6); this.env.add(tag);
       const mesh = new T.InstancedMesh(this.geo.jrBead || (this.geo.jrBead = new T.SphereGeometry(0.075, 8, 6)), this.cachedMat('jrRope' + ti, ti === 0 ? '#facc15' : '#f8fafc'), N);
       mesh.castShadow = true; mesh.frustumCulled = false; this.env.add(mesh);
       ropes.push({ mesh, N });
@@ -3369,7 +3371,7 @@ class Stage {
       // 돌리는 사람 둘 (AI)
       for (const sd of [-1, 1]) {
         const id = 'ai:jt' + ti + (sd < 0 ? 'a' : 'b');
-        if (!this.avatars.has(id)) this.ensureAvatar(id, { u: 5, ex: 1, sk: (ti * 2 + (sd > 0 ? 1 : 0)) % 4, hc: 0, g: 0, eb: 0, n: -1 }, '', 0, TEAM_COLORS[ti]);
+        if (!this.avatars.has(id)) this.ensureAvatar(id, { u: 5, ex: 1, sk: (ti * 2 + (sd > 0 ? 1 : 0)) % 4, hc: 0, g: 0, eb: 0, n: -1 }, '', 0, bbTC(sim, ti));
         targets.set(id, { x: l.cx + sd * (l.L / 2 + 0.35), z: 0, y: 0, face: sd < 0 ? Math.PI / 2 : -Math.PI / 2, run: 0, label: false, jt: th, k: 1000 });
       }
       // 줄 모양: 양 끝은 손에서 작은 원, 가운데는 크게 원을 그리며 바닥을 툭 침
@@ -3388,7 +3390,7 @@ class Stage {
         J.cntTxt[ti] = txt;
         if (J.cnt[ti]) { this.env.remove(J.cnt[ti]); this.disposeObj(J.cnt[ti]); }
         const big = st === 'turn';
-        const sp = this.textSprite(txt, { size: big ? 96 : 60, scale: big ? 1.5 : 0.95, bg: st === 'stop' ? '#b91c1c' : TEAM_COLORS[ti] });
+        const sp = this.textSprite(txt, { size: big ? 96 : 60, scale: big ? 1.5 : 0.95, bg: st === 'stop' ? '#b91c1c' : bbTC(sim, ti) });
         sp.position.set(l.cx, 3.5, 0); this.env.add(sp); J.cnt[ti] = sp;
         if (big && n > 0) sp.userData.pop = this.time;
       }
@@ -4737,6 +4739,11 @@ class Stage {
     let sp = 0;
     if (!this.puppet) for (const id of ids) {
       if (targets.has(id)) continue;
+      if (this.mode === 'tug' || this.mode === 'jump') { // 토너먼트 쉬는 팀: 경기장 뒤쪽에 줄 서서 폴짝폴짝 응원 (카메라 쪽 아님)
+        const row = Math.floor(sp / 14), col = sp % 14;
+        targets.set(id, { x: -8.45 + col * 1.3 + (row % 2) * 0.65, z: -4.6 - row * 1.25, face: 0, y: 0, hop: true, label: true });
+        sp++; continue;
+      }
       const sz = this.mode === 'sprint' ? (Math.max(1, sim?.lanes || 1) * 0.7 + 3) : 12;
       targets.set(id, { x: (this.mode === 'sprint' ? this.sCamX : 0) - 9 + (sp % 12) * 1.6, z: sz + Math.floor(sp / 12) * 1.6, face: Math.PI, y: 0, hop: true });
       sp++;
@@ -5087,7 +5094,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1216-1132';
+const BUILD = '1216-1150';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -5725,7 +5732,7 @@ async function startHost() {
 
   const players = new Map(); // id -> {id,name,bot,conn,connected}
   const kicked = new Set();
-  let bbTeams = 2, bbInn = 3, tugTeams = 2, cup = null; // ⚾ 야구: 팀 수(3팀 이상이면 토너먼트), 이닝 수
+  let bbTeams = 2, bbInn = 3, tugTeams = 2, jumpTeams = 2, cup = null; // ⚾ 야구: 팀 수(3팀 이상이면 토너먼트), 이닝 수
   let sim = null, mode = 'relay', teamCount = 4, code = '', teamHand = false, sprintMode = 'all', sprintKind = 'flat';
   let gameIds = [];
   let practiceOn = true; try { practiceOn = localStorage.getItem('pe3d-prac') !== '0'; } catch (e) { }
@@ -5750,7 +5757,7 @@ async function startHost() {
     if (sim?.type === 'relay') { const t = sim.pTeam.get(id); if (t !== undefined) return TEAM_COLORS[t]; }
     if (sim?.type === 'dodge') { const q = sim.p.get(id); if (q) return TEAM_COLORS[q.team]; }
     if (sim?.type === 'tug') { const t = sim.pTeam.get(id); if (t !== undefined) return bbTC(sim, t); if (cup) { const ct = cup.teams.find(x => x.ids.includes(id)); if (ct) return TEAM_COLORS[ct.ci]; } }
-    if (sim?.type === 'jump') { const t = sim.pTeam.get(id); if (t !== undefined) return TEAM_COLORS[t]; }
+    if (sim?.type === 'jump') { const t = sim.pTeam.get(id); if (t !== undefined) return bbTC(sim, t); if (cup) { const ct = cup.teams.find(x => x.ids.includes(id)); if (ct) return TEAM_COLORS[ct.ci]; } }
     if (sim?.type === 'chase') { const t = sim.pTeam.get(id); if (t !== undefined) return CHASE_COLORS[t]; }
     if (sim?.type === 'baseball') { const t = sim.pTeam.get(id); if (t !== undefined) return bbTC(sim, t); if (cup) { const ct = cup.teams.find(x => x.ids.includes(id)); if (ct) return TEAM_COLORS[ct.ci]; } }
     if (!sim && teamHand && mode !== 'sprint' && mode !== 'swim' && handTeams.has(id)) return TEAM_COLORS[handTeams.get(id)];
@@ -5796,7 +5803,7 @@ async function startHost() {
     stage.lobbyTeam = hand ? (id => handTeams.get(id)) : null;
     stage.syncAvatars(players, teamColorOf);
   }
-  const nTeams = () => mode === 'relay' ? teamCount : mode === 'baseball' ? bbTeams : mode === 'tug' ? tugTeams : 2;
+  const nTeams = () => mode === 'relay' ? teamCount : mode === 'baseball' ? bbTeams : mode === 'tug' ? tugTeams : mode === 'jump' ? jumpTeams : 2;
   let handN = 0;
   function fillHandTeams() { // 아직 팀이 없거나 팀 수가 줄어든 학생은 인원이 적은 팀으로
     const n = nTeams();
@@ -5814,26 +5821,31 @@ async function startHost() {
   function setMode(m) {
     mode = m;
     for (const b of $('#gameSeg').querySelectorAll('button')) b.classList.toggle('on', b.dataset.g === m);
-    $('#teamSeg').style.display = m === 'relay' || m === 'baseball' || m === 'tug' ? '' : 'none';
+    $('#teamSeg').style.display = m === 'relay' || m === 'baseball' || m === 'tug' || m === 'jump' ? '' : 'none';
     $('#innSeg').style.display = m === 'baseball' ? '' : 'none';
-    const tcNow = m === 'baseball' ? bbTeams : m === 'tug' ? tugTeams : teamCount;
+    const tcNow = m === 'baseball' ? bbTeams : m === 'tug' ? tugTeams : m === 'jump' ? jumpTeams : teamCount;
     for (const x of $('#teamSeg').querySelectorAll('button')) x.classList.toggle('on', +x.dataset.n === tcNow);
     $('#tmSeg').style.display = m === 'sprint' || m === 'swim' ? 'none' : '';
     $('#spSeg').style.display = m === 'sprint' || m === 'swim' ? '' : 'none';
     $('#prSeg').style.display = m === 'sprint' || m === 'swim' || m === 'tug' || m === 'jump' ? '' : 'none';
     $('#skSeg').style.display = m === 'sprint' ? '' : 'none';
     if (players.size) refreshLobby();
-    $('#rules').innerHTML = RULES[m] + (m === 'baseball' ? bbRuleNote() : m === 'tug' ? tugRuleNote() : '');
+    $('#rules').innerHTML = RULES[m] + (m === 'baseball' ? bbRuleNote() : m === 'tug' ? tugRuleNote() : m === 'jump' ? jumpRuleNote() : '');
   }
   $('#gameSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setMode(b.dataset.g); });
   $('#teamSeg').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     if (mode === 'baseball') { bbTeams = +b.dataset.n; $('#rules').innerHTML = RULES.baseball + bbRuleNote(); }
     else if (mode === 'tug') { tugTeams = +b.dataset.n; $('#rules').innerHTML = RULES.tug + tugRuleNote(); }
+    else if (mode === 'jump') { jumpTeams = +b.dataset.n; $('#rules').innerHTML = RULES.jump + jumpRuleNote(); }
     else teamCount = +b.dataset.n;
     for (const x of $('#teamSeg').querySelectorAll('button')) x.classList.toggle('on', x === b);
     refreshLobby();
   });
+  function jumpRuleNote() {
+    const n = jumpTeams;
+    return n > 2 ? `<br>🏆 <b>${n}팀 토너먼트</b>: 팀과 대진을 랜덤으로 정해 ${n === 3 ? '준결승 → 결승 (한 팀은 부전승)' : '준결승 2경기 → 결승'}! 경기마다 두 팀이 나란히 줄을 넘고 최고 기록이 높은 팀이 이겨요. 쉬는 팀은 응원! (모두 ${n === 3 ? 2 : 3}경기 · 약 ${n === 3 ? 4 : 6}~${n === 3 ? 8 : 12}분)` : '';
+  }
   function tugRuleNote() {
     const n = tugTeams;
     return n > 2 ? `<br>🏆 <b>${n}팀 토너먼트</b>: 팀과 대진을 랜덤으로 정해 ${n === 3 ? '준결승 → 결승 (한 팀은 부전승)' : '준결승 2경기 → 결승'}! 경기마다 3판 2선승, 쉬는 팀은 응원해요. (모두 ${n === 3 ? 2 : 3}경기 · 약 ${n === 3 ? 5 : 7}~${n === 3 ? 8 : 12}분)` : '';
@@ -6140,7 +6152,7 @@ async function startHost() {
       st.name = p.name;
       st.me = idxOf(p.id); // 폰 화면에서 '내 캐릭터' 찾기용
       if (st.team != null) { st.tn = TEAM_NAMES[st.team]; st.tc = TEAM_COLORS[st.team]; }
-      if (sim && (sim.type === 'baseball' || sim.type === 'tug')) {
+      if (sim && (sim.type === 'baseball' || sim.type === 'tug' || sim.type === 'jump')) {
         if (st.team != null) { st.tn = bbTN(sim, st.team); st.tc = bbTC(sim, st.team); }
         st.tns = [bbTN(sim, 0), bbTN(sim, 1)]; st.ni = sim.innings;
         if (sim.cup) { st.cl = sim.label; if (st.spectator) { const ct = sim.cup.teams.find(t => t.ids.includes(p.id)); st.cn = ct ? `${TEAM_NAMES[ct.ci]} · 우리 팀 경기를 기다리는 중` : ''; } }
@@ -6200,10 +6212,10 @@ async function startHost() {
     const assign = teamHand && m !== 'swim' ? (fillHandTeams(), handTeams) : null;
     gameIds = ids.slice();
     cup = null;
-    const cupK = m === 'baseball' ? bbTeams : m === 'tug' ? tugTeams : 2;
-    if ((m === 'baseball' || m === 'tug') && cupK > 2) {
+    const cupK = m === 'baseball' ? bbTeams : m === 'tug' ? tugTeams : m === 'jump' ? jumpTeams : 2;
+    if ((m === 'baseball' || m === 'tug' || m === 'jump') && cupK > 2) {
       if (ids.length < cupK * 2) { alert(`${cupK}팀 토너먼트는 ${cupK * 2}명 이상일 때 할 수 있어요.`); return; }
-      cup = makeCup(ids, cupK, assign, bbInn, m === 'tug' ? '🪢' : '⚾'); cup.all = ids.slice(); cup.game = m; cup.prac = m === 'tug' && practiceOn;
+      cup = makeCup(ids, cupK, assign, bbInn, m === 'tug' ? '🪢' : m === 'jump' ? '🦘' : '⚾'); cup.all = ids.slice(); cup.game = m; cup.prac = (m === 'tug' || m === 'jump') && practiceOn;
       showCupBoard(); return;
     }
     sim = m === 'relay' ? new RelaySim(ids, teamCount, assign) : m === 'sprint' ? new SprintMeet(ids, sprintMode, sprintKind === 'hurdle', 'run', practiceOn) : m === 'swim' ? new SprintMeet(ids, sprintMode, false, 'swim', practiceOn) : m === 'chase' ? new ChaseSim(ids, assign) : m === 'baseball' ? new BaseballSim(ids, bbInn, assign) : m === 'tug' ? new TugSim(ids, assign, practiceOn) : m === 'jump' ? new JumpSim(ids, assign, practiceOn) : new DodgeSim(ids, assign);
@@ -6218,7 +6230,7 @@ async function startHost() {
     const T = ci => cup.teams[ci];
     const done = cup.cur >= cup.matches.length;
     const champ = done ? cup.matches[cup.matches.length - 1].w : null;
-    card.append(h('h2', { text: done ? `👑 ${TEAM_NAMES[champ]} 우승!` : last ? `${last.w >= 0 ? `🏆 ${TEAM_NAMES[last.wci]} 승리!` : ''}` : cup.game === 'tug' ? '🪢 줄다리기 토너먼트 대진표' : '⚾ 야구 토너먼트 대진표' }));
+    card.append(h('h2', { text: done ? `👑 ${TEAM_NAMES[champ]} 우승!` : last ? `${last.w >= 0 ? `🏆 ${TEAM_NAMES[last.wci]} 승리!` : ''}` : cup.game === 'tug' ? '🪢 줄다리기 토너먼트 대진표' : cup.game === 'jump' ? '🦘 단체 줄넘기 토너먼트 대진표' : '⚾ 야구 토너먼트 대진표' }));
     if (last) card.append(h('p', { class: 'bbFinal', text: last.score + (last.how ? `  ·  ${last.how}` : '') }));
     // 대진표
     const br = h('div', { class: 'cupBr' });
@@ -6251,21 +6263,24 @@ async function startHost() {
     const A = cup.teams[mt.a], B = cup.teams[mt.b];
     const ids = [...A.ids.filter(live), ...B.ids.filter(live)];
     const assign = new Map(); A.ids.forEach(id => assign.set(id, 0)); B.ids.forEach(id => assign.set(id, 1));
-    for (const id of [...stage.avatars.keys()]) if (/^ai:\d:/.test(id)) stage.removeAvatar(id); // 지난 경기 AI 수비수(다른 팀 색) 정리
+    for (const id of [...stage.avatars.keys()]) if (/^ai:\d:|^ai:jt/.test(id)) stage.removeAvatar(id); // 지난 경기 AI 수비수(다른 팀 색) 정리
     gameIds = ids.slice();
     const opt = { tc: [mt.a, mt.b], label: `${mt.name} · ${TEAM_NAMES[mt.a]} vs ${TEAM_NAMES[mt.b]}` };
     if (cup.game === 'tug') { sim = new TugSim(ids, assign, cup.prac && cup.cur === 0, opt); } // 연습은 첫 경기 전에만
+    else if (cup.game === 'jump') { sim = new JumpSim(ids, assign, cup.prac && cup.cur === 0, opt); }
     else sim = new BaseballSim(ids, cup.inn, assign, { ...opt, maxExtra: 1 });
     sim.cup = cup;
     enterGame(cup.game);
   }
   function cupAfterMatch() { // 한 경기 끝: 승자 기록하고 다음 대진 채우기
     const mt = cup.matches[cup.cur], d = cupDecide(sim);
-    mt.sc = [sim.teams[0].score, sim.teams[1].score]; mt.w = d.w === 0 ? mt.a : mt.b;
+    const scoreOf = t => sim.type === 'jump' ? t.best : t.score; // 줄넘기는 최고 연속 기록
+    mt.sc = [scoreOf(sim.teams[0]), scoreOf(sim.teams[1])]; mt.w = d.w === 0 ? mt.a : mt.b;
     cup.cur++;
     const fin = cup.matches[cup.matches.length - 1];
     if (fin.from) { const ws = fin.from.map(i => cup.matches[i].w); if (fin.from.length === 2) { fin.a = ws[0] ?? null; fin.b = ws[1] ?? null; } else fin.a = ws[0] ?? null; }
-    return { w: d.w, wci: mt.w, how: d.how, score: `${TEAM_NAMES[mt.a]} ${mt.sc[0]} : ${mt.sc[1]} ${TEAM_NAMES[mt.b]}` };
+    const unit = sim.type === 'jump' ? '회' : '';
+    return { w: d.w, wci: mt.w, how: d.how, score: `${TEAM_NAMES[mt.a]} ${mt.sc[0]}${unit} : ${mt.sc[1]}${unit} ${TEAM_NAMES[mt.b]}` + (sim.type === 'jump' ? ' (최고 연속 기록)' : '') };
   }
   function recordCup() { // 토너먼트 순위대로 종합 메달판에 (우승·준우승·4강)
     if (cup._recorded) return ''; cup._recorded = true;
@@ -6369,9 +6384,10 @@ async function startHost() {
       hudEls = { a: a.lastChild, b: b.lastChild, tm };
     } else if (sim.type === 'jump') {
       hud.className = 'dodgeHud jumpHud';
-      const mk = i => h('div', { class: 'tscore', style: `--c:${TEAM_COLORS[i]}` }, h('small', { text: TEAM_NAMES[i] }), h('b'), h('em'));
+      const mk = i => h('div', { class: 'tscore', style: `--c:${bbTC(sim, i)}` }, h('small', { text: bbTN(sim, i) }), h('b'), h('em'));
       const a = mk(0), tm = h('div', { class: 'timer' }), b = mk(1);
       hud.append(a, tm, b);
+      if (sim.label) hud.append(h('div', { class: 'cupLabel', text: sim.label }));
       hudEls = { a: a.querySelector('b'), ae: a.querySelector('em'), b: b.querySelector('b'), be: b.querySelector('em'), tm };
     } else if (sim.type === 'tug') {
       hud.className = 'dodgeHud tugHud';
@@ -6577,17 +6593,17 @@ async function startHost() {
         case 'jhit': {
           if (e.n >= 5) stage.hype = Math.max(stage.hype || 0, 0.6 + Math.min(1.4, e.n / 20));
           sfx.step(0.9); sfx.tone(440 + Math.min(24, e.n) * 22, 0.07, 'triangle', 0.05);
-          if (e.n % 10 === 0) { crowd.play('single'); bgm.duck(1500); bbMsg = `🔥 ${TEAM_NAMES[e.team]} ${e.n}회 돌파!`; bbMsgT = 1.6; stage.hype = Math.max(stage.hype || 0, 2); }
-          else if (e.close) { bbMsg = `😮 아슬아슬! ${TEAM_NAMES[e.team]} ${e.n}회`; bbMsgT = 0.9; }
+          if (e.n % 10 === 0) { crowd.play('single'); bgm.duck(1500); bbMsg = `🔥 ${bbTN(sim, e.team)} ${e.n}회 돌파!`; bbMsgT = 1.6; stage.hype = Math.max(stage.hype || 0, 2); }
+          else if (e.close) { bbMsg = `😮 아슬아슬! ${bbTN(sim, e.team)} ${e.n}회`; bbMsgT = 0.9; }
           break;
         }
         case 'jfail': {
           sfx.clank(); stage.coachDo('whistle'); bgm.duck(1500);
           const names = e.ids.map(id => players.get(id)?.name).filter(Boolean).slice(0, 3).join(', ');
-          bbMsg = e.pr ? `🧪 연습 · ${TEAM_NAMES[e.team]} 걸렸다! 다시~` : `💥 ${TEAM_NAMES[e.team]} 걸렸다!${names ? ' (' + names + ')' : ''}`; bbMsgT = e.pr ? 1.2 : 2.2; break;
+          bbMsg = e.pr ? `🧪 연습 · ${bbTN(sim, e.team)} 걸렸다! 다시~` : `💥 ${bbTN(sim, e.team)} 걸렸다!${names ? ' (' + names + ')' : ''}`; bbMsgT = e.pr ? 1.2 : 2.2; break;
         }
-        case 'jready': bbMsg = `${TEAM_NAMES[e.team]} ${e.tryN}번째 기회 준비!`; bbMsgT = 1.6; break;
-        case 'jout': bbMsg = `${TEAM_NAMES[e.team]} 끝! 최고 ${e.best}회`; bbMsgT = 2; break;
+        case 'jready': bbMsg = `${bbTN(sim, e.team)} ${e.tryN}번째 기회 준비!`; bbMsgT = 1.6; break;
+        case 'jout': bbMsg = `${bbTN(sim, e.team)} 끝! 최고 ${e.best}회`; bbMsgT = 2; break;
         case 'roundWin': stage.coachDo(e.team < 0 ? 'whistle' : 'point', e.team === 0 ? -1 : 1); // fallthrough 아님: 아래 블록 계속
         // eslint-disable-next-line no-fallthrough
         case '__roundWin': {
@@ -7424,6 +7440,7 @@ function startController(code) {
   function updJump(s) {
     if (!JP) return;
     JP.team.textContent = s.team != null ? `${s.tn} · 기회 ${'●'.repeat(Math.max(0, s.left || 0))}${'○'.repeat(Math.max(0, 3 - (s.left || 0)))}` : '응원 중';
+    if (s.spectator && s.cn) { JP.title.textContent = '📣 지금은 응원 타임!'; JP.sub.textContent = `${s.cl || ''} · ${s.cn}`; JP.cnt.textContent = ''; JP.btn.disabled = true; view.classList.remove('go'); return; }
     const playing = s.sub === 'turn' || s.sub === 'ready';
     if (s.sub === 'countdown') { JP.title.textContent = s.count ? String(s.count) : '준비!'; JP.sub.textContent = '큰 화면의 줄을 보다가, 줄이 발밑에 올 때 점프!'; }
     else if (s.sub === 'ready') { JP.title.textContent = s.best ? '다시 한 번! 준비~' : '줄을 돌리기 시작해요'; JP.sub.textContent = '줄이 머리 위를 넘어와 발밑에 올 때 눌러요'; }
