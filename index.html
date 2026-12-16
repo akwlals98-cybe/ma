@@ -477,6 +477,7 @@ body.lobbyMode #lobbyPanel .listHead button{font-size:12px;padding:6px 9px}
 @keyframes goTx{0%{transform:scale(.3)}25%{transform:scale(1.15)}45%{transform:scale(1)}100%{transform:scale(1.05)}}
 @media (prefers-reduced-motion:reduce){#goFlashFx.on b{animation:none}}
 .cupLabel{position:absolute;left:50%;top:100%;transform:translateX(-50%);margin-top:34px;white-space:nowrap;background:rgba(15,23,42,.8);color:#fde68a;font-weight:800;font-size:15px;padding:4px 12px;border-radius:999px}
+body.teamPod #hud, body.teamPod #center, body.teamPod .cupLabel { opacity: 0; transition: opacity .4s; }
 </style>
 </head>
 <body>
@@ -3806,7 +3807,7 @@ class Stage {
   // 🧑‍🏫 심판 선생님 3명: 종목마다 정해진 구역 안에서 랜덤으로 돌아다니며 심판 (신호 땐 멈춰서 동작)
   coachZones() {
     const m = this.mode;
-    if (this.pod) { const P = this.pod.P; return { spots: [[P.x + 0.3, -2.95], [P.x + 0.3, 2.95], [P.x + 1.6, -3.3]], face: -Math.PI / 2 }; } // 시상대 옆에서 메달 걸어 주기
+    if (this.pod) { const P = this.pod.P; if (this.pod.team) return { spots: [[P.x + 0.4, -10.6], [P.x + 0.4, 10.6], [P.x - 1.6, -11.2], [P.x - 1.6, 11.2]], face: -Math.PI / 2 }; return { spots: [[P.x + 0.3, -2.95], [P.x + 0.3, 2.95], [P.x + 1.6, -3.3]], face: -Math.PI / 2 }; } // 시상대 옆에서 메달 걸어 주기
     if (m === 'sprint' && this.trackGeo) { const { L, W } = this.trackGeo, z0 = W / 2 + 0.7, z1 = W / 2 + 1.8; return { zones: [[-L / 2 - 3, -L / 2 + 4, z0, z1], [L / 2 - 4, L / 2 + 3, z0, z1], [-L / 2 + 8, -L / 2 + 30, z0, z1]], look: [null, 60] }; }
     if (m === 'swim' && this.poolGeo) { const { L, W } = this.poolGeo, z0 = W / 2 + 1, z1 = W / 2 + 3; return { zones: [[-L / 2 - 4, -L / 2 + 3, z0, z1], [L / 2 - 3, L / 2 + 4, z0, z1], [-L / 2 + 4, -L / 2 + 18, z0, z1]], look: [null, 60] }; }
     if (m === 'lobby') { const hw = (this.lobbyW || 4) / 2; const NC = COACHES.length, W5 = 2 * hw * 1.02 + 0.3, zs = []; for (let k = 0; k < NC; k++) { const x0 = -W5 / 2 + W5 * k / NC, z0 = k % 2 ? 5.0 : 4.0; zs.push([x0 + 0.1, x0 + W5 / NC - 0.1, z0, z0 + 0.6]); } /* 앞뒤로 번갈아 서서 이름표가 안 겹치게 */ return { zones: zs, look: [null, 30], stay: true }; } // 학생 단상 앞을 다섯 칸으로 나눠 한 명씩 오가며 (서로 안 겹치게) // 학생들을 가리지 않게 양옆에서만 // 대기실: 학생들 양옆과 앞쪽을 어슬렁
@@ -4249,6 +4250,32 @@ class Stage {
 
 
   // 🎉 종합 시상식: 세화 운동장 한가운데 시상대
+  // 🏆 단체전 시상식: 팀 전체가 올라가는 넓은 시상대 (줄다리기·줄넘기·토너먼트)
+  buildTeamAwards(groups, title) {
+    this.clearEnv();
+    this.mode = 'awards';
+    this.buildSehwaField();
+    const P = { x: 4, z: 0 }, H = [1.25, 0.9, 0.62], ZS = [0, -6.7, 6.7], COL = ['#facc15', '#cbd5e1', '#d97706'], DEP = 2.9, WID = 6.3;
+    this.box(DEP + 3, 0.05, 21, '#1e3a8a', P.x - 0.6, 0.03, 0); // 시상식 매트
+    const slots = new Map(), ids = [];
+    groups.forEach((g, r) => {
+      if (!g || !g.ids.length) return;
+      this.box(DEP, H[r], WID, '#f8fafc', P.x, H[r] / 2, ZS[r], { cast: true });
+      this.box(DEP + 0.02, 0.14, WID + 0.02, COL[r], P.x, H[r] - 0.07, ZS[r]);
+      const n = this.textSprite(String(r + 1), { size: 80, scale: 0.7, bg: COL[r], color: '#1f2937' }); n.position.set(P.x - DEP / 2 - 0.1, H[r] * 0.45, ZS[r]); this.env.add(n);
+      const tg = this.textSprite(`${['🥇', '🥈', '🥉'][r]} ${g.name}`, { size: 64, scale: 1.05, bg: g.color || COL[r] }); tg.position.set(P.x + 1.2, H[r] + 2.75, ZS[r]); this.env.add(tg);
+      const per = Math.max(5, Math.ceil(g.ids.length / Math.max(1, Math.min(4, Math.ceil(g.ids.length / 6))))), rows = Math.ceil(g.ids.length / per);
+      g.ids.forEach((id, k) => { const row = Math.floor(k / per), col = k % per, cnt = Math.min(per, g.ids.length - row * per);
+        const z = ZS[r] + (col - (cnt - 1) / 2) * Math.min(1.0, (WID - 0.6) / Math.max(1, cnt - 1 || 1)), x = P.x - DEP / 2 + 0.55 + row * Math.min(0.85, (DEP - 0.8) / Math.max(1, rows - 1 || 1));
+        slots.set(id, { r, x, z }); ids.push(id); });
+    });
+    this.box(0.3, 5.6, 21, '#172554', P.x + 2.6, 2.8, 0);
+    this.box(0.32, 0.25, 21, '#facc15', P.x + 2.6, 5.5, 0);
+    const tt = this.textSprite(title, { size: 72, scale: 1.4, bg: '#1e3a8a' }); tt.position.set(P.x + 2.3, 6.15, 0); this.env.add(tt);
+    const used = groups.map((g, r) => g && g.ids.length ? ZS[r] : null).filter(z => z !== null);
+    const cz = used.length ? (Math.min(...used) + Math.max(...used)) / 2 : 0, span = used.length ? Math.max(...used) - Math.min(...used) + WID : WID;
+    this.pod = { ids, team: true, slots, P, H, ZS, COL, cz, span, t0: this.time, rev: [3.4, 2.2, 1.0], done: [false, false, false], medals: [], placed: false };
+  }
   buildAwards(ids, title) {
     this.clearEnv();
     this.mode = 'awards';
@@ -4258,6 +4285,19 @@ class Stage {
   podiumTargets(targets) {
     const D = this.pod, t = this.time - D.t0, P = D.P;
     const first = !D.placed; D.placed = true;
+    if (D.team) { // 단체전: 팀 전원이 시상대 위로 (3위 → 2위 → 1위 순서로 펄쩍)
+      for (const [id, sl] of D.slots) {
+        if (!this.avatars.has(id)) continue;
+        const up = t >= D.rev[sl.r];
+        if (up && !D.done[sl.r]) { D.done[sl.r] = true; let first = true; for (const [id2, s2] of D.slots) if (s2.r === sl.r) { this.podiumReveal(id2, sl.r, !first); first = false; } }
+        targets.set(id, { x: up ? sl.x : sl.x + 1.6, z: sl.z, y: up ? D.H[sl.r] : 0, face: -Math.PI / 2, hop: up && ((Math.floor(t * 2) + sl.z * 3) | 0) % 3 !== 0, label: true, k: first ? 1000 : 7 });
+      }
+      let j = 0;
+      for (const id of this.avatars.keys()) { if (D.slots.has(id) || id.startsWith('ai:')) continue; targets.set(id, { x: P.x - 4 - (j % 2), z: -9 + (j >> 1) * 1.1, y: 0, face: Math.PI / 2, hop: true, k: first ? 1000 : 6 }); j++; }
+      const dd = D.span * 0.8 + 2.5; this.setCam(P.x - dd, 3.4 + dd * 0.17, D.cz, P.x, 2.5, D.cz); // 쓰는 단상만 꽉 차게
+      if (t > 8.2 && !D.ended) { D.ended = true; if (this.onPodiumEnd) this.onPodiumEnd(); }
+      return;
+    }
     const win = new Set(D.ids.filter(Boolean));
     D.ids.forEach((id, r) => {
       if (!id || !this.avatars.has(id)) return;
@@ -4277,7 +4317,7 @@ class Stage {
     this.setCam(P.x - 10.8, 4.0, 0, P.x, 1.8, 0);
     if (t > 8.2 && !D.ended) { D.ended = true; if (this.onPodiumEnd) this.onPodiumEnd(); }
   }
-  podiumReveal(id, r) {
+  podiumReveal(id, r, quiet) {
     const av = this.avatars.get(id), T = this.T, D = this.pod;
     if (!av) return;
     const u = av.userData;
@@ -4290,6 +4330,7 @@ class Stage {
     const num = this.textSprite(String(r + 1), { size: 60, scale: 0.13, bg: D.COL[r], color: '#1f2937' }); num.position.set(0, 0, 0.04); m.add(num);
     m.position.set(0, 0.78, 0.36);
     (u.inner || av).add(m); D.medals.push(m);
+    if (quiet) return; // 단체전: 팀원 메달은 걸어 주되 불꽃은 팀당 한 번
     const x = D.P.x, y = D.H[r] + 1.2, z = D.ZS[r];
     this.fwBurst(x, y, z, r === 0 ? 40 : 22, r === 0 ? ['#facc15', '#fde047', '#ffffff', '#f472b6'] : [D.COL[r], '#ffffff', '#60a5fa'], r === 0 ? 7 : 5);
     this.spawnRing(x, z, D.COL[r]);
@@ -4382,7 +4423,7 @@ class Stage {
     else if (this.mode === 'relay') b = this.batons.map(m => m.visible ? [R(m.position.x), R(m.position.y), R(m.position.z)] : 0);
     const c = [this.camGoalPos.x, this.camGoalPos.y, this.camGoalPos.z, this.camGoalLook.x, this.camGoalLook.y, this.camGoalLook.z].map(R);
     const fx = this.fxOut.splice(0, 12).map(f => f.length > 7 ? [f[0], f[1], f[2], f[3], f[4], f[5], f[6], idxOf(f[7])] : f);
-    return { a, b, c, fx, pod: this.pod ? this.pod.ids.map(id => id ? idxOf(id) : -1) : undefined, h: this.hype > 0.5 ? 1 : 0, tx: this.mode === 'tug' ? Math.round((this.tugX || 0) * 100) / 100 : undefined, ty: this.tugYc ? 1 : 0, jr: this.mode === 'jump' ? this.jrSnap : undefined };
+    return { a, b, c, fx, pod: this.pod && !this.pod.team ? this.pod.ids.map(id => id ? idxOf(id) : -1) : undefined, h: this.hype > 0.5 ? 1 : 0, tx: this.mode === 'tug' ? Math.round((this.tugX || 0) * 100) / 100 : undefined, ty: this.tugYc ? 1 : 0, jr: this.mode === 'jump' ? this.jrSnap : undefined };
   }
   roster(idxOf) {
     const out = [];
@@ -5103,7 +5144,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1216-1217';
+const BUILD = '1216-1238';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -6233,6 +6274,15 @@ async function startHost() {
   }
   // ⚾ 토너먼트: 대진표 (시작 전 · 경기 사이 · 우승 발표)
   function cupTeamLine(t) { return t.ids.map(id => players.get(id)?.name || '?').join(' · '); }
+  function teamCeremony(groups, title, after) { // 팀 시상식 (시상대 → 끝나면 after)
+    const live = id => players.has(id);
+    const G = groups.map(g => g && { ...g, ids: g.ids.filter(live) });
+    document.body.classList.add('podium', 'teamPod'); $('#result').classList.add('hidden');
+    bgm.duck(9000); stage.buildTeamAwards(G, title);
+    let done = false; const fin = () => { if (done) return; done = true; after && after(); };
+    stage.onPodiumEnd = () => setTimeout(fin, 700);
+    setTimeout(fin, 35000); // 혹시 화면이 멈춰도 결과는 나오게
+  }
   function showCupBoard(last) {
     const box = $('#result'); box.innerHTML = '';
     const card = h('div', { class: 'card cupCard' });
@@ -6309,7 +6359,7 @@ async function startHost() {
   }
   function enterGame(m) {
     bgm.setScene('game');
-    overShown = false; document.body.classList.remove('podium'); hidePractice();
+    overShown = false; document.body.classList.remove('podium', 'teamPod'); hidePractice();
     sfx.ambient(m === 'swim' ? 'pool' : (m === 'sprint' || m === 'relay') ? 'track' : null);
     if (m === 'relay') stage.buildRelay(sim); else if (m === 'sprint') stage.buildSprint(sim); else if (m === 'baseball') stage.buildBaseball(sim); else if (m === 'tug') stage.buildTug(sim); else if (m === 'jump') stage.buildJump(sim); else if (m === 'chase') stage.buildChase(sim); else if (m === 'swim') stage.buildSwim(sim); else stage.buildDodge(sim);
     stage.syncAvatars(players, teamColorOf);
@@ -6322,6 +6372,7 @@ async function startHost() {
   }
   function toLobby() {
     cup = null;
+    document.body.classList.remove('podium', 'teamPod');
     bgm.setScene('lobby');
     document.querySelector('.bbSwap')?.remove();
     sim = null;
@@ -6595,6 +6646,11 @@ async function startHost() {
               break;
             }
           }
+          if ((sim.type === 'tug' || sim.type === 'jump') && !sim.cup && !sim.prac && sim.winner >= 0) { // 🏆 단체전 시상식 → 결과표
+            const s0 = sim, w = sim.winner, l = 1 - w;
+            setTimeout(() => { if (sim === s0) teamCeremony([{ ids: s0.teams[w].members, name: bbTN(s0, w), color: bbTC(s0, w) }, { ids: s0.teams[l].members, name: bbTN(s0, l), color: bbTC(s0, l) }], `${s0.type === 'tug' ? '🪢 줄다리기' : '🦘 단체 줄넘기'} 시상식`, () => { if (sim === s0) showResult(); }); }, 1800);
+            break;
+          }
           setTimeout(showResult, 1200); break;
         }
         case 'yc': sfx.tone(392, 0.12, 'square', 0.1); sfx.tone(523, 0.18, 'square', 0.1, 0.13); bbMsg = '영차!'; bbMsgT = 0.6; break;
@@ -6777,7 +6833,18 @@ async function startHost() {
   function showResult() {
     if (!sim || overShown) return;
     overShown = true;
-    if (sim.cup) { const r = cupAfterMatch(); setTimeout(() => showCupBoard(r), 0); return; } // 토너먼트 경기: 대진표로
+    if (sim.cup) { // 토너먼트 경기: 대진표로 (결승이 끝나면 팀 시상식 먼저)
+      const r = cupAfterMatch(), c = sim.cup;
+      if (c.cur >= c.matches.length && (c.game === 'tug' || c.game === 'jump' || c.game === 'baseball')) {
+        const fin = c.matches[c.matches.length - 1], T = ci => c.teams.find(t => t.ci === ci);
+        const third = c.teams.filter(t => t.ci !== fin.a && t.ci !== fin.b);
+        const groups = [{ ids: T(fin.w).ids, name: TEAM_NAMES[fin.w], color: TEAM_COLORS[fin.w] }, { ids: T(fin.w === fin.a ? fin.b : fin.a).ids, name: TEAM_NAMES[fin.w === fin.a ? fin.b : fin.a], color: TEAM_COLORS[fin.w === fin.a ? fin.b : fin.a] }, third.length ? { ids: third.flatMap(t => t.ids), name: third.map(t => TEAM_NAMES[t.ci]).join(' · '), color: third.length === 1 ? TEAM_COLORS[third[0].ci] : '#d97706' } : null];
+        const em = { tug: '🪢 줄다리기', jump: '🦘 단체 줄넘기', baseball: '⚾ 야구' }[c.game];
+        setTimeout(() => teamCeremony(groups, `${em} 토너먼트 시상식`, () => showCupBoard(r)), 1200);
+        return;
+      }
+      setTimeout(() => showCupBoard(r), 0); return;
+    }
     const gained = recordGame(sim);
     const box = $('#result');
     box.innerHTML = '';
