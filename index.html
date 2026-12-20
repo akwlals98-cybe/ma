@@ -534,7 +534,11 @@ const LOOK = {
 };
 // 🧑‍🏫 심판 선생님 캐릭터 3명 (경기장을 돌아다니며 심판)
 //  kit: 'bball' 세화 농구 유니폼 / 'black' 검은 반팔 + 검은 바지 · hair: 머리 모양 · extra: 안경·헤어밴드
-const COACHES = !SCHOOL.coaches ? [] : [
+const COACH_SETS = {
+  // 능허대중학교: 🏐 마지훈T (남색 배구 유니폼)
+  nhd: [{ id: 'ai:coach1', name: '🏐 마지훈T 🏐', num: 1, kit: 'vball', hair: 'dandy', look: { u: 0, n: 1, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 3, gl: 0, wb: 0, sh: 0, bn: 0 } }]
+};
+const COACHES = !SCHOOL.coaches ? [] : COACH_SETS[SCHOOL.key] || ([
   { id: 'ai:coach1', name: '🏀 마지민T 🏀', num: 14, kit: 'bball', hair: 'fringe', look: { u: 0, n: 14, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 3, gl: 0, wb: 2, sh: 0, bn: 0 } },
   { id: 'ai:coach2', name: '⚽ 이광영T ⚽', num: 10, kit: 'soccer', hair: 'band', glasses: true, look: { u: 0, n: 10, g: 0, eb: 1, ex: 0, sk: 1, hc: 0, hs: 3, gl: 0, wb: 0, sh: 0, bn: 0 } },
   { id: 'ai:coach3', name: '⚾ 강시원T ⚾', num: 1, kit: 'baseball', hair: 'cap', look: { u: 0, n: 1, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 0, gl: 2, wb: 1, sh: 0, bn: 0 } },
@@ -542,7 +546,7 @@ const COACHES = !SCHOOL.coaches ? [] : [
   { id: 'ai:fan1', role: 'fan', name: '🪐 임민규T 🪐', num: 0, kit: 'hoodie', hair: 'hood', prop: 'earth', look: { u: 5, n: -1, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 3, gl: 0, wb: 0, sh: 1, bn: 0 } },
   { id: 'ai:fan2', role: 'fan', name: '🧪 이예은T 🧪', num: 0, kit: 'witch', hair: 'long', prop: 'flask', hairC: '#3b2a22', look: { u: 5, n: -1, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 3, gl: 0, wb: 0, sh: 1, bn: 0 } },
   { id: 'ai:fan3', role: 'fan', name: '🧭 이다은T 🧭', num: 0, kit: 'knit', hair: 'beanie', prop: 'map', hairC: '#141012', look: { u: 5, n: -1, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 3, gl: 0, wb: 0, sh: 1, bn: 0 } }
-];
+]);
 // 팀 나누기: assign(Map id→팀번호)이 있으면 선생님이 짠 대로, 빈 사람은 인원이 적은 팀에
 function teamSplit(ids, n, assign) {
   const teams = Array.from({ length: n }, () => []);
@@ -3967,6 +3971,15 @@ class Stage {
       const buckle = new T.Mesh(G.witchBuckle || (G.witchBuckle = new T.BoxGeometry(0.1, 0.09, 0.02)), this.cachedMat('witchGold', '#facc15')); buckle.position.set(0, 0.06, 0.38); hat.add(buckle);
       hat.position.set(0, 0.3, -0.02); hat.rotation.set(-0.08, 0, 0.1); u.head.add(hat);
       u.labY = 2.55; if (u.label) u.label.position.y = 2.55; // 이름표는 모자 끝 위로
+    } else if (C.kit === 'vball') { // 🏐 남색 반팔 + 검은 반바지 + 흰 양말, 왼다리엔 검은 압박 슬리브
+      const nv = this.cachedMat('vbNavy', '#1b2540'), bk = this.cachedMat('coachBlack', '#16181d');
+      for (const sh of u.arms) { sh.children[0].material = nv; sh.children[1].material = this.cachedMat('vbOrange', '#f28c28'); sh.children[1].visible = true; }
+      const shortsG = G.shorts || (G.shorts = new T.CylinderGeometry(0.108, 0.118, 0.18, 12));
+      u.legs.forEach((hip, k) => {
+        hip.children[0].material = k === 1 ? bk : skin;
+        const sh = new T.Mesh(shortsG, bk); sh.position.y = -0.055; sh.scale.set(1.08, 1.15, 1.08); hip.add(sh);
+        hip.children[1].material = white; hip.children[2].material = this.cachedMat('vbSlide', '#f1f5f9'); // 흰 슬리퍼
+      });
     } else if (C.kit === 'soccer') { // 반팔(흰 소매끝) + 파란 반바지 + 무릎 아래 긴 축구 양말
       for (const sh of u.arms) { sh.children[0].material = blue; sh.children[1].material = white; sh.children[1].visible = true; }
       const shortsG = G.shorts || (G.shorts = new T.CylinderGeometry(0.108, 0.118, 0.18, 12));
@@ -4219,26 +4232,36 @@ class Stage {
     const T = this.T, W = 1024, H = 512;
     const c = document.createElement('canvas'); c.width = W; c.height = H;
     const x = c.getContext('2d');
-    const B = '#1f4aa0', Wh = '#ffffff';
+    const B = C.kit === 'vball' ? '#1b2540' : '#1f4aa0', Wh = '#ffffff';
     x.fillStyle = B; x.fillRect(0, 0, W, H);
-    if (C.kit !== 'baseball') for (const cx of [W / 4, W * 3 / 4]) { x.fillStyle = Wh; x.fillRect(cx - 56, H * 0.22, 112, H); x.fillStyle = B; x.fillRect(cx - 12, H * 0.48, 24, H); } // 옆구리 흰 판넬
+    if (C.kit === 'vball') { // 🏐 남색 배구 유니폼: 옆구리 주황·흰 사선 무늬 + 흰 V넥
+      for (const cx of [W / 4, W * 3 / 4]) for (const [col, off, wd] of [['#f28c28', -70, 16], [Wh, -40, 12], ['#f28c28', 40, 10], [Wh, 62, 14]]) {
+        x.fillStyle = col; x.beginPath(); x.moveTo(cx + off - wd, H); x.lineTo(cx + off * 0.4 - wd * 0.5, H * 0.25); x.lineTo(cx + off * 0.4 + wd * 0.5, H * 0.25); x.lineTo(cx + off + wd, H); x.closePath(); x.fill();
+      }
+    } else if (C.kit !== 'baseball') for (const cx of [W / 4, W * 3 / 4]) { x.fillStyle = Wh; x.fillRect(cx - 56, H * 0.22, 112, H); x.fillStyle = B; x.fillRect(cx - 12, H * 0.48, 24, H); } // 옆구리 흰 판넬
     if (C.kit === 'baseball') { // 야구: 흰 테두리 V넥 + 앞 단추줄 + 소매선
       for (const fx of [0, W]) { x.fillStyle = Wh; x.beginPath(); x.moveTo(fx - 70, 0); x.lineTo(fx, H * 0.2); x.lineTo(fx + 70, 0); x.closePath(); x.fill(); x.fillStyle = B; x.beginPath(); x.moveTo(fx - 54, 0); x.lineTo(fx, H * 0.15); x.lineTo(fx + 54, 0); x.closePath(); x.fill(); x.fillStyle = Wh; x.fillRect(fx - 4, H * 0.2, 8, H); for (let k = 0; k < 4; k++) { x.beginPath(); x.arc(fx + 14, H * (0.3 + k * 0.17), 6, 0, 7); x.fill(); } }
     } else if (C.kit === 'soccer') {
       for (const fx of [0, W]) { x.fillStyle = Wh; x.beginPath(); x.ellipse(fx, 0, 96, 60, 0, 0, 7); x.fill(); x.fillStyle = '#1e293b'; x.beginPath(); x.ellipse(fx, 0, 74, 40, 0, 0, 7); x.fill(); }
       x.fillStyle = Wh; for (const cx of [W / 4, W * 3 / 4]) x.fillRect(cx - 8, 0, 16, H * 0.22);
+    } else if (C.kit === 'vball') {
+      for (const fx of [0, W]) { x.fillStyle = Wh; x.beginPath(); x.moveTo(fx - 96, 0); x.lineTo(fx, H * 0.3); x.lineTo(fx + 96, 0); x.closePath(); x.fill(); x.fillStyle = '#0b0f1a'; x.beginPath(); x.moveTo(fx - 70, 0); x.lineTo(fx, H * 0.2); x.lineTo(fx + 70, 0); x.closePath(); x.fill(); }
     } else {
       for (const fx of [0, W]) { x.fillStyle = Wh; x.beginPath(); x.moveTo(fx - 100, 0); x.lineTo(fx, H * 0.3); x.lineTo(fx + 100, 0); x.closePath(); x.fill(); x.fillStyle = '#475569'; x.beginPath(); x.moveTo(fx - 72, 0); x.lineTo(fx, H * 0.22); x.lineTo(fx + 72, 0); x.closePath(); x.fill(); }
     }
     x.fillStyle = Wh; x.fillRect(W / 2 - 80, 0, 160, 18);
     x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
     const word = (t, cy, size) => { for (const fx of [0, W]) { x.font = `900 ${size}px "Arial Black", Pretendard, sans-serif`; x.lineWidth = size * 0.16; x.strokeStyle = '#0b1f4d'; x.strokeText(t, fx, cy); x.fillStyle = Wh; x.fillText(t, fx, cy); } };
-    word(SCHOOL.jersey, H * 0.45, 96);
-    word(String(C.num), H * 0.74, 150);
+    const vb = C.kit === 'vball'; // 배구복은 벨트에 안 가리게 글씨를 조금 위로
+    word(SCHOOL.jersey, H * (vb ? 0.4 : 0.45), 96);
+    word(String(C.num), H * (vb ? 0.65 : 0.74), vb ? 130 : 150);
+    if (C.kit === 'vball') { const ex = W - 150, ey = H * 0.28; x.beginPath(); x.arc(ex, ey, 30, 0, 7); x.fillStyle = Wh; x.fill(); x.strokeStyle = '#f28c28'; x.lineWidth = 5; for (const r of [-0.6, 0.6]) { x.beginPath(); x.arc(ex + r * 40, ey, 34, 0, 7); x.stroke(); } x.beginPath(); x.arc(ex, ey, 30, 0, 7); x.strokeStyle = '#1b2540'; x.lineWidth = 4; x.stroke(); }
+    else {
     const ex = W - 150, ey = H * 0.3; // 가슴 교표 (책 + 世和)
     x.beginPath(); x.arc(ex, ey, 32, 0, Math.PI * 2); x.fillStyle = Wh; x.fill();
     x.beginPath(); x.arc(ex, ey, 26, 0, Math.PI * 2); x.fillStyle = B; x.fill();
     x.fillStyle = Wh; x.fillRect(ex - 15, ey - 5, 30, 13); x.beginPath(); x.arc(ex, ey - 14, 6, 0, Math.PI * 2); x.fill();
+    }
     const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace;
     tex.anisotropy = this.renderer && this.renderer.capabilities ? this.renderer.capabilities.getMaxAnisotropy() : 8;
     this._coachTex[C.id] = tex; return tex;
@@ -5156,7 +5179,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1220-1903';
+const BUILD = '1220-1921';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
