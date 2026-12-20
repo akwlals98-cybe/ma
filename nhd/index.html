@@ -1958,8 +1958,14 @@ class BaseballSim {
       }
       this.events.push({ type: 'halfChange', inning: this.inning, half: this.half, extra });
     } else if (this.batter !== this.lastBatter) this.events.push({ type: 'atbat', batter: this.batter });
+    this.pinchRun();
     this.lastBatter = this.batter;
     this.phase = 'aim'; this.timer = 0; this.pitch = null; this.swing = null;
+  }
+  // 인원이 적어 루상에 있는 학생의 타석이 다시 오면: 그 루에는 AI 대주자를 남기고 학생은 타석으로
+  pinchRun() {
+    const b = this.batter;
+    this.bases.forEach((id, i) => { if (b && id === b) { this.prN = (this.prN || 0) + 1; this.bases[i] = `ai:pr:${this.prN}:${i}`; this.events.push({ type: 'pinch', base: i + 1, id: b }); } });
   }
   finish() {
     const [a, b] = [this.teams[0].score, this.teams[1].score];
@@ -4676,8 +4682,10 @@ class Stage {
       const fp = sim.fieldPositions();
       // AI 수비수 캐릭터 준비 (회색 유니폼 + 팀 색 원)
       const aiNeed = new Set(fp.filter(f => f.ai).map(f => f.id));
-      for (const id of [...this.avatars.keys()]) if (id.startsWith('ai:') && !aiNeed.has(id)) this.removeAvatar(id);
+      const prNeed = sim.bases.filter(id => id && id.startsWith('ai:pr:')); // 대주자 (공격 팀 색)
+      for (const id of [...this.avatars.keys()]) if (id.startsWith('ai:') && !aiNeed.has(id) && !prNeed.includes(id) && !(this.bbPath && this.bbPath.get(id) && this.bbPath.get(id).length)) this.removeAvatar(id);
       for (const id of aiNeed) this.ensureAvatar(id, { u: 5, ex: 1, sk: (id.length + +id.slice(-1)) % 4, hc: 0, g: 0, eb: 0, n: -1 }, 'AI', 0, bbTC(sim, sim.fieldTeam.idx));
+      for (const id of prNeed) if (!this.avatars.has(id)) { this.ensureAvatar(id, { u: 5, ex: 1, sk: (id.length + +id.split(':')[3]) % 4, hc: 0, g: 0, eb: 0, n: -1 }, '대주자', 0, bbTC(sim, sim.batTeam.idx)); const av = this.avatars.get(id), [bx, bz] = bbBasePos(+id.split(':')[3] + 1); if (av) av.position.set(bx - 0.6, 0, bz + 0.4); }
       const bk = `${sim.inning}|${sim.half}|${sim.teams[0].score}|${sim.teams[1].score}|${sim.outs}`;
       if (this.board && this.board.key !== bk) {
         this.board.key = bk;
@@ -5180,7 +5188,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1220-1921';
+const BUILD = '1221-0737';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -6661,6 +6669,7 @@ async function startHost() {
           break;
         }
         case 'halfChange': stage.bbEvent?.(e, sim); bbMsg = e.extra ? `🔥 연장 ${e.inning}회${e.half === 0 ? '초' : '말'} — 2루 주자 두고 ${bbTN(sim, e.half)} 공격!` : `${e.inning}회${e.half === 0 ? '초' : '말'} — ${bbTN(sim, e.half)} 공격!`; bbMsgT = e.extra ? 3 : 2.2; sfx.whistle(); if (e.extra && e.half === 0) { crowd.play('double'); bgm.duck(2500); } break;
+        case 'pinch': { const pl = players.get(e.id); bbMsg = `🏃 ${e.base}루에 AI 대주자! ${pl ? pl.name : ''} 타석으로`; bbMsgT = 2.2; break; }
         case 'pitcherChange': { const pl = players.get(e.id); bbMsg = `투수 교체: ${pl ? pl.name : ''}`; bbMsgT = 1.6; break; }
         case 'sfinish': {
           sfx.tone(e.rank <= 3 ? 1200 : 900, 0.12, 'triangle', 0.1);
