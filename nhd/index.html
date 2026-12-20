@@ -237,7 +237,10 @@ button{font:inherit;cursor:pointer;border:0;color:inherit}
 .aim{border-radius:8px;background:rgba(148,163,184,.18)}
 .aim.zone{background:rgba(250,204,21,.25);border:1px solid rgba(250,204,21,.5)}
 .aim.on{background:#ef4444!important;box-shadow:0 0 0 3px #fff inset}
-.kinds .opt{flex:1}
+.pitchRow{display:flex;gap:8px;align-items:stretch;justify-content:center}
+.pitchRow .aimGrid{width:min(58vw,30vh);flex:none;align-self:auto}
+.kinds{flex:1;display:flex;flex-direction:column;gap:5px;min-width:0}
+.kinds .opt{flex:1;padding:4px 6px;font-size:15px;min-height:0;border-radius:12px}
 .pthrow{min-height:110px;font-size:24px}
 
 /* 폰 위쪽 경기 화면 */
@@ -256,6 +259,10 @@ button{font:inherit;cursor:pointer;border:0;color:inherit}
 .ctl.hasPv .bbCv{width:min(64vw,26vh);height:min(64vw,26vh)}
 .ctl.hasPv .swingBtn{padding:16px;font-size:26px}
 .ctl.hasPv .aimGrid{width:min(56vw,24vh)}
+.ctl.hasPv .pitchRow .aimGrid{width:min(56vw,26vh)}
+html.pitching{--pvh:24vh}
+.ctl.pitching .stSub{display:none}
+.ctl.pitching .bbPitchBox{gap:6px}
 .ctl.hasPv .pthrow{min-height:80px}
 .ctl.hasPv .dTop{padding:6px 10px}
 .ctl.hasPv .dResult{inset:auto 16px 20%}
@@ -1719,7 +1726,9 @@ const BB = {
   pitches: {
     fast: { name: '직구', f: 650, kmh: [135, 148] },
     change: { name: '체인지업', f: 900, kmh: [112, 124] },
-    curve: { name: '커브', f: 820, kmh: [108, 120], bend: 1 }
+    curve: { name: '커브', f: 820, kmh: [108, 120], bend: 1 },
+    slider: { name: '슬라이더', f: 740, kmh: [126, 138] },
+    fork: { name: '포크볼', f: 780, kmh: [124, 136] }
   },
   // 결과 확률표 (q: 3 완벽, 2 좋음, 1 빗맞음)
   table: {
@@ -1738,6 +1747,14 @@ const BB_FIELD = [[0.6, 1.8], [9.5, -10.5], [4.2, -15.5], [-4.2, -15.5], [-9.5, 
 const BB_MOUND = [0, -6.3];
 
 const BB_MAX_EXTRA = 3; // 연장은 최대 3이닝 (6회)
+// 구종별 공 휘어짐 (u: 0→1 비행 진행, 반환 [옆, 위] 칸 단위, 끝에선 0 → 정확히 코스에 도착)
+function pitchBreak(k, u) {
+  u = Math.min(1, Math.max(0, u));
+  if (k === 'curve') return [-u * (1 - u) * 2, 0];                    // 크게 둥글게 휘는 커브
+  if (k === 'slider') return [0.9 * u * (1 - u * u * u * u), 0];       // 바깥으로 가다 끝에서 날카롭게 꺾임
+  if (k === 'fork') return [0, 0.75 * u * (1 - u * u * u * u)];        // 높게 오다 끝에서 뚝 떨어짐
+  return [0, 0];
+}
 class BaseballSim {
   constructor(ids, innings, assign, opt = {}) {
     this.type = 'baseball';
@@ -1965,7 +1982,7 @@ class BaseballSim {
   // 인원이 적어 루상에 있는 학생의 타석이 다시 오면: 그 루에는 AI 대주자를 남기고 학생은 타석으로
   pinchRun() {
     const b = this.batter;
-    this.bases.forEach((id, i) => { if (b && id === b) { this.prN = (this.prN || 0) + 1; this.bases[i] = `ai:pr:${this.prN}:${i}`; this.events.push({ type: 'pinch', base: i + 1, id: b }); } });
+    this.bases.forEach((id, i) => { if (b && id === b) { this.prN = (this.prN || 0) + 1; this.bases[i] = `ai:pr:${this.prN}:${i}`; } });
   }
   finish() {
     const [a, b] = [this.teams[0].score, this.teams[1].score];
@@ -3172,7 +3189,7 @@ class Stage {
       const av = this.avatars.get(e.pitcher);
       if (av) { const u = av.userData; if (!u.windT0) u.windT0 = now - 0.75; u.relT0 = now; u.throwT = PITCH_T; }
       // 공은 팔이 앞으로 나오는 순간(릴리스) 손에서 출발. 도착 시각은 그대로
-      this.bbAnim = { kind: 'pitch', t0: now + PITCH_REL, dur: (P.f + 300) / 1000 - PITCH_REL, from: [BB_MOUND[0] - 0.3, 1.55, BB_MOUND[1] + 0.6], to: [P.x * 0.17, 0.85 + P.y * 0.17, 0.35], bend: P.k === 'curve' ? 1 : 0, pitcher: e.pitcher };
+      this.bbAnim = { kind: 'pitch', t0: now + PITCH_REL, dur: (P.f + 300) / 1000 - PITCH_REL, from: [BB_MOUND[0] - 0.3, 1.55, BB_MOUND[1] + 0.6], to: [P.x * 0.17, 0.85 + P.y * 0.17, 0.35], pk: P.k, pitcher: e.pitcher };
     } else if (e.type === 'wind') {
       const av = this.avatars.get(e.pitcher);
       if (av) { av.userData.windT0 = now; av.userData.relT0 = 0; }
@@ -4776,8 +4793,9 @@ class Stage {
         const u = Math.min(1, (this.time - A.t0) / A.dur);
         b.visible = true;
         if (A.kind === 'pitch') {
-          const x = A.from[0] + (A.to[0] - A.from[0]) * u + (A.bend ? -0.9 * u * (1 - u) * 2 : 0);
-          const y = A.from[1] + (A.to[1] - A.from[1]) * u + Math.sin(u * Math.PI) * 0.25;
+          const br = pitchBreak(A.pk, u);
+          const x = A.from[0] + (A.to[0] - A.from[0]) * u + br[0] * 0.9;
+          const y = A.from[1] + (A.to[1] - A.from[1]) * u + Math.sin(u * Math.PI) * 0.25 + br[1] * 0.9;
           const z = A.from[2] + (A.to[2] - A.from[2]) * u;
           b.position.set(x, y, z); b.rotation.x -= 0.5;
           if (u >= 1) this.bbAnim = { kind: 'hold', pos: [A.to[0], A.to[1] - 0.05, 1.4] };
@@ -5188,7 +5206,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1221-0737';
+const BUILD = '1221-0751';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -6669,7 +6687,6 @@ async function startHost() {
           break;
         }
         case 'halfChange': stage.bbEvent?.(e, sim); bbMsg = e.extra ? `🔥 연장 ${e.inning}회${e.half === 0 ? '초' : '말'} — 2루 주자 두고 ${bbTN(sim, e.half)} 공격!` : `${e.inning}회${e.half === 0 ? '초' : '말'} — ${bbTN(sim, e.half)} 공격!`; bbMsgT = e.extra ? 3 : 2.2; sfx.whistle(); if (e.extra && e.half === 0) { crowd.play('double'); bgm.duck(2500); } break;
-        case 'pinch': { const pl = players.get(e.id); bbMsg = `🏃 ${e.base}루에 AI 대주자! ${pl ? pl.name : ''} 타석으로`; bbMsgT = 2.2; break; }
         case 'pitcherChange': { const pl = players.get(e.id); bbMsg = `투수 교체: ${pl ? pl.name : ''}`; bbMsgT = 1.6; break; }
         case 'sfinish': {
           sfx.tone(e.rank <= 3 ? 1200 : 900, 0.12, 'triangle', 0.1);
@@ -7217,7 +7234,7 @@ function startController(code) {
     if (d.t === 'kicked') { kickedOut = true; showMsg('참가가 종료되었어요', '선생님께 말씀드려 주세요'); try { cl.end(true); } catch (e) { } return; }
     if (d.t === 'full') { kickedOut = true; showMsg('방이 꽉 찼어요', '최대 40명까지 들어올 수 있어요'); return; }
     if (d.t === 'who') { if (joined) sayHello(); return; }
-    if (d.t === 'st') render(d.s || {});
+    if (d.t === 'st') { const st = d.s || {}; if (st.g !== 'baseball') { root.classList.remove('pitching'); document.documentElement.classList.remove('pitching'); } render(st); }
   }
   // 아이폰은 진동이 안 돼서 화면 번쩍임으로 차례를 알려줌
   function flash() { root.classList.remove('flash'); void root.offsetWidth; root.classList.add('flash'); }
@@ -7808,7 +7825,7 @@ function startController(code) {
       c.addEventListener('click', () => { B.aimX = x; B.aimY = y; drawAim(); buzz(10); });
       B.grid.append(c);
     }
-    B.kinds = h('div', { class: 'optRow kinds' });
+    B.kinds = h('div', { class: 'kinds' });
     for (const [k, v] of Object.entries(BB.pitches)) {
       const b = h('button', { class: 'opt', text: v.name });
       b.dataset.k = k;
@@ -7825,7 +7842,7 @@ function startController(code) {
     }, '던지기!');
     const sendWind = () => { if (!B.windSent && !B.thrown) { B.windSent = true; send({ t: 'wind' }); } };
     B.throwBtn.addEventListener('touchstart', sendWind, { passive: true }); B.throwBtn.addEventListener('pointerdown', sendWind);
-    B.pitchBox = h('div', { class: 'bbPitchBox hidden' }, h('small', { text: '코스 (가운데 3×3 = 스트라이크)' }), B.grid, h('small', { text: '구종' }), B.kinds, B.throwBtn);
+    B.pitchBox = h('div', { class: 'bbPitchBox hidden' }, h('small', { text: '코스 (노란 칸 = 스트라이크) · 구종' }), h('div', { class: 'pitchRow' }, B.grid, B.kinds), B.throwBtn);
     B.cheer = onTap(h('button', { class: 'cheerBtn', text: '📣 응원하기!' }), () => { send({ t: 'cheer' }); buzz(20); popAnim(B.cheer); });
     view.append(B.top, B.title, B.sub, B.batBox, B.pitchBox, B.cheer);
     // 스윙: 내 폰 화면의 공 도착 시각 기준으로 오차(ms)를 보냄
@@ -7930,8 +7947,8 @@ function startController(code) {
     if (u > 1.25) return;
     const uu = Math.min(u, 1.25);
     const tx = cx + B.px * cell, ty = cy - B.py * cell;
-    const bend = B.k === 'curve' ? -cell * 1.6 * uu * (1 - Math.min(1, uu)) * 2 : 0;
-    const x = cx + (tx - cx) * uu + bend, y = topY + (ty - topY) * uu;
+    const br = pitchBreak(B.pk, uu);
+    const x = cx + (tx - cx) * uu + br[0] * cell * 1.6, y = topY + (ty - topY) * uu - br[1] * cell * 1.6;
     const r = 7 + 38 * Math.pow(Math.min(uu, 1), 2.2); // 가까워질수록 커짐
     // 도착 지점 표시 + 줄어드는 링: 링이 공 크기와 딱 맞을 때 = 지금!
     if (u < 1.1) {
@@ -7949,7 +7966,7 @@ function startController(code) {
     ctx.beginPath(); ctx.arc(x + r * 0.9, y, r * 0.75, Math.PI - 0.9, Math.PI + 0.9); ctx.stroke();
   }
   function startPitchAnim(P) {
-    B.pitchId = P.id; B.f = P.f; B.px = P.x; B.py = P.y; B.k = B.k; B.pk = P.k;
+    B.pitchId = P.id; B.f = P.f; B.px = P.x; B.py = P.y; B.pk = P.k;
     B.t0 = performance.now(); B.swung = false; B.swingE = null; B.fb = null;
     cancelAnimationFrame(B.raf);
     const loop = () => {
@@ -8004,6 +8021,7 @@ function startController(code) {
     show(B.batBox, s.role === 'bat' && s.sub !== 'done');
     if (s.sub !== 'aim') { B.thrown = false; B.windSent = false; }
     show(B.pitchBox, s.role === 'pitch' && s.sub === 'aim' && !B.thrown);
+    { const on = s.role === 'pitch' && s.sub === 'aim' && !B.thrown; root.classList.toggle('pitching', on); document.documentElement.classList.toggle('pitching', on); }
     show(B.cheer, !s.spectator && s.role !== 'bat' && !(s.role === 'pitch' && s.sub === 'aim') && s.sub !== 'done');
     if (s.role === 'bat' && s.pitch && s.pitch.id !== B.pitchId) startPitchAnim(s.pitch);
     if (s.role === 'bat' && prev.role !== 'bat') { buzz([200, 80, 200]); flash(); drawBatter(); }
