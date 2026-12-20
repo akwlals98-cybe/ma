@@ -483,6 +483,8 @@ body.teamPod #hud, body.teamPod #center, body.teamPod .cupLabel { opacity: 0; tr
 <body>
 <div id="app"></div>
 <script>
+// 🏫 학교 설정: 기본은 세화여고. 다른 학교 버전은 빌드할 때 window.__SCHOOL 로 덮어씀
+const SCHOOL = Object.assign({ key: 'sehwa', title: 'SEHWA OLYMPIC', sub: '세화여고 3D 체육대회', sign: '세화여자고등학교', banner: '🏅 SEHWA OLYMPIC 🏅', jersey: 'SEHWA', uni0: '세화 파랑', coaches: true, signBg: '#1e3a8a', banBg: '#2a4b9b', roof: '#6fbf9d', roof2: '#7cc8a8', base: '#e7dcc3', tally: 'pe3d-tally' }, (typeof window !== 'undefined' && window.__SCHOOL) || {});
 /* ===== 게임 로직 (교실 화면에서만 실행) ===== */
 const TEAM_COLORS = ['#ef4444', '#3b82f6', '#22c55e', '#eab308'];
 const TEAM_NAMES = ['빨강팀', '파랑팀', '초록팀', '노랑팀'];
@@ -517,7 +519,7 @@ function cupDecide(sim) {
 
 /* ---------- 캐릭터 꾸미기 ---------- */
 const LOOK = {
-  uni: [['#2a4b9b', '세화 파랑'], ['#1e3a8a', '남색'], ['#38bdf8', '하늘'], ['#dc2626', '빨강'], ['#16a34a', '초록'], ['#1f2937', '검정'], ['#ec4899', '핑크'], ['#7c3aed', '보라'], ['#f8fafc', '세화 흰색']],
+  uni: [['#2a4b9b', SCHOOL.uni0], ['#1e3a8a', '남색'], ['#38bdf8', '하늘'], ['#dc2626', '빨강'], ['#16a34a', '초록'], ['#1f2937', '검정'], ['#ec4899', '핑크'], ['#7c3aed', '보라'], ['#f8fafc', '세화 흰색']],
   skin: ['#f6d2b0', '#e9b98f', '#c98e63', '#8d5a3b'],
   hair: ['#1f1410', '#4a2c18', '#8a5a2b', '#e0b04c', '#b8442b', '#cbd5e1', '#f472b6', '#7dd3fc', '#a78bfa'],
   hs: ['기본', '리프컷', '가르마펌', '스포츠', '단발', '포니테일', '삐죽 머리', '긴 머리', '양갈래', '똥머리', '뽀글 파마', '땋은 머리', '반묶음'],
@@ -532,7 +534,7 @@ const LOOK = {
 };
 // 🧑‍🏫 심판 선생님 캐릭터 3명 (경기장을 돌아다니며 심판)
 //  kit: 'bball' 세화 농구 유니폼 / 'black' 검은 반팔 + 검은 바지 · hair: 머리 모양 · extra: 안경·헤어밴드
-const COACHES = [
+const COACHES = !SCHOOL.coaches ? [] : [
   { id: 'ai:coach1', name: '🏀 마지민T 🏀', num: 14, kit: 'bball', hair: 'fringe', look: { u: 0, n: 14, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 3, gl: 0, wb: 2, sh: 0, bn: 0 } },
   { id: 'ai:coach2', name: '⚽ 이광영T ⚽', num: 10, kit: 'soccer', hair: 'band', glasses: true, look: { u: 0, n: 10, g: 0, eb: 1, ex: 0, sk: 1, hc: 0, hs: 3, gl: 0, wb: 0, sh: 0, bn: 0 } },
   { id: 'ai:coach3', name: '⚾ 강시원T ⚾', num: 1, kit: 'baseball', hair: 'cap', look: { u: 0, n: 1, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 0, gl: 2, wb: 1, sh: 0, bn: 0 } },
@@ -2409,7 +2411,7 @@ class Stage {
         x.strokeText(t, fx, cy); x.fillStyle = trim; x.fillText(t, fx, cy);
       }
     };
-    word('SEHWA', H * 0.42, 46);
+    word(SCHOOL.jersey, H * 0.42, 46);
     if (num >= 0) word(String(num), H * 0.6, 40);
     const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 4;
     return tex;
@@ -2509,7 +2511,7 @@ class Stage {
     if (!this._cl[color]) {
       const c = document.createElement('canvas'); c.width = c.height = 64;
       const x = c.getContext('2d'); x.font = 'italic 900 56px Pretendard, "Arial Black", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
-      x.lineWidth = 6; x.strokeStyle = color === '#ffffff' ? 'rgba(15,23,42,.5)' : '#ffffff'; x.strokeText('S', 32, 35); x.fillStyle = color; x.fillText('S', 32, 35);
+      x.lineWidth = 6; x.strokeStyle = color === '#ffffff' ? 'rgba(15,23,42,.5)' : '#ffffff'; x.strokeText(SCHOOL.cap || 'S', 32, 35); x.fillStyle = color; x.fillText(SCHOOL.cap || 'S', 32, 35);
       const t = new this.T.CanvasTexture(c); t.colorSpace = this.T.SRGBColorSpace;
       this._cl[color] = new this.T.MeshBasicMaterial({ map: t, transparent: true });
     }
@@ -2526,8 +2528,8 @@ class Stage {
     for (const cx of [W * 0.25, W * 0.75]) {
       x.save(); x.translate(cx, H * 0.5); x.rotate(-Math.PI / 2);
       x.font = 'italic 900 64px Pretendard, "Arial Black", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
-      x.lineWidth = 8; x.strokeStyle = '#ffffff'; x.strokeText('SEHWA', 0, 0);
-      x.fillStyle = '#2a4b9b'; x.fillText('SEHWA', 0, 0);
+      x.lineWidth = 8; x.strokeStyle = '#ffffff'; x.strokeText(SCHOOL.jersey, 0, 0);
+      x.fillStyle = '#2a4b9b'; x.fillText(SCHOOL.jersey, 0, 0);
       x.restore();
       x.fillStyle = '#2a4b9b'; x.fillRect(cx - 34, H * 0.08, 68, 10); x.fillRect(cx - 34, H * 0.9, 68, 10);
     }
@@ -3086,7 +3088,7 @@ class Stage {
     }
     // 앞쪽 광고판 글자
     for (const [x, z] of [[cx - 22, -az + 0.2], [cx + 22, -az + 0.2], [cx, -az + 0.2]]) {
-      const t = this.textSprite('SEHWA', { size: 64, scale: 0.9, bg: '#1e3a8a', color: '#facc15' }); t.position.set(x, base + 1.0 + (base < 0 ? 1.6 : 0), z); this.env.add(t);
+      const t = this.textSprite(SCHOOL.jersey, { size: 64, scale: 0.9, bg: '#1e3a8a', color: '#facc15' }); t.position.set(x, base + 1.0 + (base < 0 ? 1.6 : 0), z); this.env.add(t);
     }
     // 조명탑 4개
     for (const [x, z] of [[x0 - 8, -az - 22], [x1 + 8, -az - 22], [x0 - 8, az + 16], [x1 + 8, az + 16]]) {
@@ -3104,7 +3106,7 @@ class Stage {
     this.box(0.8, bw * 0.39 + 1, bw + 1, '#0f172a', bx, 20, 0);
     this.box(1.2, 15, 1.2, '#64748b', bx + 0.3, 7.5, 0);
     this.board = { canvas: bc, tex: btex, key: '' };
-    this.drawBoard([o.title, '', 'SEHWA']);
+    this.drawBoard([o.title, '', SCHOOL.jersey]);
     this.makeCrowd(fans, o.shirts);
   }
 
@@ -3266,20 +3268,20 @@ class Stage {
     const mk = (w, hgt, d, x, z, rotY, roofExtra = 0) => {
       const mats = [];
       for (let k = 0; k < 6; k++) {
-        if (k === 2) mats.push(this.cachedMat('mintRoof', '#7cc8a8'));
-        else if (k === 3) mats.push(this.cachedMat('schoolBase', '#e7dcc3'));
+        if (k === 2) mats.push(this.cachedMat('mintRoof', SCHOOL.roof2));
+        else if (k === 3) mats.push(this.cachedMat('schoolBase', SCHOOL.base));
         else { const t = wallTex.clone ? wallTex.clone() : wallTex; t.needsUpdate = true; t.wrapS = t.wrapT = T.RepeatWrapping; if (t.repeat) t.repeat.set(Math.max(1, Math.round((k < 2 ? d : w) / 4)), Math.max(1, Math.round(hgt / 3.4))); mats.push(new T.MeshStandardMaterial({ map: t, roughness: 0.85 })); }
       }
       const b = new T.Mesh(new T.BoxGeometry(w, hgt, d), mats); b.position.set(x, hgt / 2, z); b.rotation.y = rotY || 0; b.receiveShadow = true; this.env.add(b);
-      const roof = this.box(w + 0.8, 0.5 + roofExtra, d + 0.8, '#6fbf9d', x, hgt + 0.25, z); roof.rotation.y = rotY || 0;
+      const roof = this.box(w + 0.8, 0.5 + roofExtra, d + 0.8, SCHOOL.roof, x, hgt + 0.25, z); roof.rotation.y = rotY || 0;
       return b;
     };
     mk(74, 16, 12, 0, -FZ - 18);          // 본관 (세화여고)
     mk(12, 14, 46, FX + 20, -6);           // 동쪽 건물 (남북으로 긴 건물)
     mk(22, 10, 10, -FX - 16, -FZ - 18);    // 서쪽 낮은 건물
-    const sign = this.textSprite('세화여자고등학교', { size: 72, scale: 2.2, bg: '#1e3a8a', color: '#ffffff' });
+    const sign = this.textSprite(SCHOOL.sign, { size: 72, scale: 2.2, bg: SCHOOL.signBg, color: '#ffffff' });
     sign.position.set(0, 13.2, -FZ - 11.6); this.env.add(sign);
-    const ban = this.textSprite('🏅 SEHWA OLYMPIC 🏅', { size: 64, scale: 1.6, bg: '#2a4b9b', color: '#facc15' });
+    const ban = this.textSprite(SCHOOL.banner, { size: 64, scale: 1.6, bg: SCHOOL.banBg, color: '#facc15' });
     for (const sp of [sign, ban]) { sp.material.depthTest = true; sp.renderOrder = 0; } // 건물 간판·현수막은 캐릭터 뒤에 (앞에 선 사람을 가리지 않게)
     ban.position.set(0, 6.6, -FZ - 10.6); this.env.add(ban);
     // 남쪽·서쪽 키 큰 나무 줄
@@ -3991,7 +3993,7 @@ class Stage {
       if (C.polo) { x.fillStyle = '#0b0c0f'; x.beginPath(); x.moveTo(fx - 46, 0); x.lineTo(fx - 8, 50); x.lineTo(fx + 8, 50); x.lineTo(fx + 46, 0); x.closePath(); x.fill(); x.fillStyle = '#e5e7eb'; x.beginPath(); x.arc(fx, 62, 3.5, 0, 7); x.fill(); x.beginPath(); x.arc(fx, 78, 3.5, 0, 7); x.fill(); } // 폴로 카라 + 단추
       else { x.fillStyle = '#0b0c0f'; x.beginPath(); x.ellipse(fx, 0, 44, 24, 0, 0, 7); x.fill(); }
     }
-    x.fillStyle = '#9ca3af'; x.font = '700 13px sans-serif'; x.textAlign = 'center'; x.fillText('SEHWA', W - 64, 70); // 가슴에 작은 글씨
+    x.fillStyle = '#9ca3af'; x.font = '700 13px sans-serif'; x.textAlign = 'center'; x.fillText(SCHOOL.jersey, W - 64, 70); // 가슴에 작은 글씨
     const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace; this[key] = tex; return tex;
   }
   casualTex(C) {
@@ -4136,8 +4138,8 @@ class Stage {
   }
   prop_news() { // 📰 펼친 신문 '세화 일보'
     const T = this.T, g = new T.Group();
-    const tex = this._ptex(512, 320, (x, w, h) => { x.fillStyle = '#f5f2ea'; x.fillRect(0, 0, w, h); x.fillStyle = '#111'; x.font = 'bold 54px serif'; x.textAlign = 'center'; x.fillText('세화 일보', w / 2, 62); x.fillRect(20, 76, w - 40, 4);
-      x.font = 'bold 30px sans-serif'; x.textAlign = 'left'; x.fillText('SEHWA OLYMPIC 개막!', 24, 122); x.fillStyle = '#9ca3af'; x.fillRect(24, 140, 220, 140); x.fillStyle = '#6b7280';
+    const tex = this._ptex(512, 320, (x, w, h) => { x.fillStyle = '#f5f2ea'; x.fillRect(0, 0, w, h); x.fillStyle = '#111'; x.font = 'bold 54px serif'; x.textAlign = 'center'; x.fillText(SCHOOL.sign.replace(/(여자)?(고등|중)?학교$/, '') + ' 일보', w / 2, 62); x.fillRect(20, 76, w - 40, 4);
+      x.font = 'bold 30px sans-serif'; x.textAlign = 'left'; x.fillText(SCHOOL.title + ' 개막!', 24, 122); x.fillStyle = '#9ca3af'; x.fillRect(24, 140, 220, 140); x.fillStyle = '#6b7280';
       for (let r = 0; r < 9; r++) x.fillRect(264, 144 + r * 16, 220, 7); for (let r = 0; r < 2; r++) x.fillRect(24, 290 + r * 14, w - 48, 6); });
     const m = new T.MeshStandardMaterial({ map: tex, roughness: 0.9, side: T.DoubleSide });
     for (let k = 0; k < 2; k++) { const geo = new T.PlaneGeometry(0.33, 0.42); const uv = geo.attributes && geo.attributes.uv; if (uv) { for (let i = 0; i < uv.count; i++) uv.setX(i, (k + uv.getX(i)) / 2); uv.needsUpdate = true; } const p = new T.Mesh(geo, m); const sd = k ? 1 : -1; p.rotation.y = -sd * 0.22; p.position.set(sd * 0.162, 0, -0.036); p.castShadow = true; g.add(p); }
@@ -4231,7 +4233,7 @@ class Stage {
     x.fillStyle = Wh; x.fillRect(W / 2 - 80, 0, 160, 18);
     x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
     const word = (t, cy, size) => { for (const fx of [0, W]) { x.font = `900 ${size}px "Arial Black", Pretendard, sans-serif`; x.lineWidth = size * 0.16; x.strokeStyle = '#0b1f4d'; x.strokeText(t, fx, cy); x.fillStyle = Wh; x.fillText(t, fx, cy); } };
-    word('SEHWA', H * 0.45, 96);
+    word(SCHOOL.jersey, H * 0.45, 96);
     word(String(C.num), H * 0.74, 150);
     const ex = W - 150, ey = H * 0.3; // 가슴 교표 (책 + 世和)
     x.beginPath(); x.arc(ex, ey, 32, 0, Math.PI * 2); x.fillStyle = Wh; x.fill();
@@ -5141,7 +5143,7 @@ function lookSVG(lk) {
   <rect x="62" y="150" width="76" height="66" rx="30" fill="${U}" stroke="${lk.u === WHITE_UNI ? '#cbd5e1' : 'none'}" stroke-width="2"/>
   <path d="M68 172 L68 205 L75 205 L75 168 Z M132 172 L132 205 L125 205 L125 168 Z" fill="${TR}"/>
   <path d="M84 151 L100 170 L116 151 Z" fill="${TR}"/><path d="M89 151 L100 164 L111 151 Z" fill="#334155"/>
-  <text x="100" y="185" text-anchor="middle" font-size="15" font-weight="900" font-style="italic" font-family="Arial Black, sans-serif" fill="${TR}">SEHWA</text>
+  <text x="100" y="185" text-anchor="middle" font-size="15" font-weight="900" font-style="italic" font-family="Arial Black, sans-serif" fill="${TR}">${SCHOOL.jersey}</text>
   ${lk.n >= 0 ? `<text x="100" y="201" text-anchor="middle" font-size="14" font-weight="900" font-style="italic" font-family="Arial Black, sans-serif" fill="${TR}">${lk.n}</text>` : ''}<rect x="62" y="200" width="76" height="9" rx="3" fill="#1e293b"/>
   ${hairBack}<circle cx="100" cy="98" r="${lk.hs === 3 ? 61 : 63}" fill="${H}"/>
   <circle cx="38" cy="104" r="11" fill="${S}"/><circle cx="162" cy="104" r="11" fill="${S}"/>
@@ -5154,7 +5156,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1216-1419';
+const BUILD = '1220-1903';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -5405,8 +5407,8 @@ function showLanding() {
   const codeIn = h('input', { class: 'inp', maxlength: '5', placeholder: '방 코드 5자리', autocapitalize: 'characters' });
   app.append(h('div', { class: 'landing' },
     h('div', { class: 'logo', text: '🏅🏃🏐' }),
-    h('h1', { class: 'olyTitle', text: 'SEHWA OLYMPIC' }),
-    h('div', { class: 'olySub', text: '세화여고 3D 체육대회' }),
+    h('h1', { class: 'olyTitle', text: SCHOOL.title }),
+    h('div', { class: 'olySub', text: SCHOOL.sub }),
     h('p', { class: 'muted', text: '선생님은 교실 화면에서, 학생은 폰으로 QR을 찍어 참가해요.' }),
     h('button', { class: 'big', text: '🖥️ 선생님 화면으로 시작', onclick: () => { sfx.init(); startHost(); } }),
     h('div', { class: 'or', text: '학생이라면' }),
@@ -5712,7 +5714,7 @@ async function startHost() {
     <div id="stage"></div>
     <div id="lobbyPanel">
       <div class="qrCard">
-        <h1><span class="olyTitle">SEHWA OLYMPIC</span><small class="olySub">세화여고 3D 체육대회</small></h1>
+        <h1><span class="olyTitle">${SCHOOL.title}</span><small class="olySub">${SCHOOL.sub}</small></h1>
         <div class="qrBox"><img id="qr" alt="참가 QR 코드"><div id="qrWait">연결 준비 중…</div></div>
         <div class="code">방 코드 <b id="code">-----</b></div>
         <div id="url" class="url"></div>
@@ -6719,9 +6721,9 @@ async function startHost() {
   const GAME_LABEL = { relay: '🏃 이어달리기', sprint: '⏱️ 100m', hurdle: '🚧 허들', swim: '🏊 수영', dodge: '🏐 피구', baseball: '⚾ 야구', tug: '🪢 줄다리기', chase: '🚓 경찰과 도둑', jump: '🦘 단체 줄넘기' };
   let tally;
   function newTally() { return { games: [], P: {}, T: [0, 1, 2, 3].map(() => ({ pts: 0, w: 0, g: 0 })) }; }
-  try { tally = JSON.parse(localStorage.getItem('pe3d-tally') || 'null'); } catch (e) { }
+  try { tally = JSON.parse(localStorage.getItem(SCHOOL.tally) || 'null'); } catch (e) { }
   if (!tally || !tally.P || !tally.T) tally = newTally();
-  const saveTally = () => { try { localStorage.setItem('pe3d-tally', JSON.stringify(tally)); } catch (e) { } };
+  const saveTally = () => { try { localStorage.setItem(SCHOOL.tally, JSON.stringify(tally)); } catch (e) { } };
   const tP = name => tally.P[name] || (tally.P[name] = { name, pts: 0, g: 0, s: 0, b: 0, w: 0, mvp: 0, n: 0 });
   const tallyKey = r => [r.pts, r.g, r.s, r.b, r.w, r.mvp].join(',');
   const tallyRank = () => Object.values(tally.P).sort((a, b) => b.pts - a.pts || b.g - a.g || b.s - a.s || b.b - a.b || b.w - a.w || b.mvp - a.mvp || a.name.localeCompare(b.name));
@@ -7020,8 +7022,8 @@ function startController(code) {
   const joinBtn = h('button', { class: 'big', text: '참가하기 ▶' });
   const joinView = h('div', { class: 'joinView' },
     h('div', { class: 'logo', text: '🏅' }),
-    h('h1', { class: 'olyTitle', text: 'SEHWA OLYMPIC' }),
-    h('div', { class: 'olySub', text: '세화여고 3D 체육대회' }),
+    h('h1', { class: 'olyTitle', text: SCHOOL.title }),
+    h('div', { class: 'olySub', text: SCHOOL.sub }),
     code ? null : codeIn,
     nameIn, joinBtn,
     h('p', { class: 'muted', text: '참가하면 교실 화면에 내 캐릭터가 나타나요' }));
