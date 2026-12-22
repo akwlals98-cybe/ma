@@ -545,6 +545,8 @@ const LOOK = {
 // 🧑‍🏫 심판 선생님 캐릭터 3명 (경기장을 돌아다니며 심판)
 //  kit: 'bball' 세화 농구 유니폼 / 'black' 검은 반팔 + 검은 바지 · hair: 머리 모양 · extra: 안경·헤어밴드
 const COACH_SETS = {
+  // 윤중중학교: 🏀 신민섭T (크림색 맨투맨 + 파란 목걸이 명찰)
+  yj: [{ id: 'ai:coach1', name: '🏀 신민섭T 🏀', num: 1, kit: 'sweat', hair: 'dandy', look: { u: 0, n: 1, g: 0, eb: 0, ex: 0, ey: 3, sk: 0, hc: 0, hs: 3, gl: 0, wb: 0, sh: 0, bn: 0 } }],
   // 능허대중학교: 🏐 마지훈T (남색 배구 유니폼)
   nhd: [{ id: 'ai:coach1', name: '🏐 마지훈T 🏐', num: 1, kit: 'vball', hair: 'dandy', look: { u: 0, n: 1, g: 0, eb: 0, ex: 0, sk: 0, hc: 0, hs: 3, gl: 0, wb: 0, sh: 0, bn: 0 } }]
 };
@@ -3955,13 +3957,17 @@ class Stage {
     // 옷: 세화 농구 유니폼 디자인(파랑 + 흰 옆판넬 + SEHWA + 교표)을 종목별로
     const blue = this.cachedMat('coachBlue', '#1f4aa0'), white = this.cachedMat('coachWhite', '#ffffff');
     { // 야구는 단추줄 있는 세화 야구 유니폼 (모자 + 흰 바지는 기본 그대로)
-      const torsoMat = new T.MeshStandardMaterial({ map: C.kit === 'hoodie' || C.kit === 'dress' || C.kit === 'witch' || C.kit === 'knit' ? this.casualTex(C) : this.coachJerseyTex(C), roughness: 0.7 });
+      const torsoMat = new T.MeshStandardMaterial({ map: C.kit === 'hoodie' || C.kit === 'dress' || C.kit === 'witch' || C.kit === 'knit' || C.kit === 'sweat' ? this.casualTex(C) : this.coachJerseyTex(C), roughness: 0.7 });
       this.mat['_coachTorso' + C.id] = torsoMat;
       u.inner.traverse(o => { if (o.isMesh && o.geometry === G.torso) o.material = torsoMat; });
     }
     if (C.kit === 'bball') { // 반팔(흰 소매끝) + 파란 반바지 + 흰 양말
       for (const sh of u.arms) { sh.children[0].material = this.cachedMat('coachBlue', '#1f4aa0'); sh.children[1].material = this.cachedMat('coachWhite', '#ffffff'); sh.children[1].visible = true; }
       for (const hip of u.legs) { hip.children[0].material = blue; hip.children[1].material = white; }
+    } else if (C.kit === 'sweat') { // 🏀 크림색 맨투맨(긴팔) + 남색 트레이닝 바지 + 흰 운동화
+      const cm = this.cachedMat('sweatCream', '#efece6'), nv = this.cachedMat('sweatPants', '#1f2937');
+      for (const sh of u.arms) { sh.children[0].material = cm; sh.children[1].material = cm; sh.children[1].visible = true; sh.children[2].material = cm; }
+      for (const hip of u.legs) { hip.children[0].material = nv; hip.children[1].material = white; hip.children[2].material = white; }
     } else if (C.kit === 'hoodie') { // 연회색 후드티(긴팔) + 검은 조거 바지
       const hm = this.cachedMat('hoodie', '#e7e5e4'), blk = this.cachedMat('coachBlack', '#16181d');
       for (const sh of u.arms) { sh.children[0].material = hm; sh.children[1].material = hm; sh.children[1].visible = true; sh.children[2].material = hm; }
@@ -4040,7 +4046,19 @@ class Stage {
     if (this._casTex[C.kit]) return this._casTex[C.kit];
     const T = this.T, W = 512, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H;
     const x = c.getContext('2d');
-    if (C.kit === 'hoodie') {
+    if (C.kit === 'sweat') { // 🏀 크림색 맨투맨 + 파란 목걸이 명찰
+      x.fillStyle = '#efece6'; x.fillRect(0, 0, W, H);
+      x.fillStyle = '#e0dbd1'; x.fillRect(0, H - 16, W, 16); // 밑단 골지
+      x.font = '900 22px "Arial Black", Pretendard, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.fillStyle = '#1d4ed8'; x.fillText(SCHOOL.jersey, W - 78, 62); x.fillStyle = '#374151'; x.fillRect(64, 56, 30, 10); // 가슴 작은 로고들
+      for (const fx of [0, W]) {
+        x.fillStyle = '#e0dbd1'; x.beginPath(); x.ellipse(fx, 0, 54, 30, 0, 0, 7); x.fill(); x.fillStyle = '#efece6'; x.beginPath(); x.ellipse(fx, 0, 44, 21, 0, 0, 7); x.fill(); // 둥근 목 골지
+        x.strokeStyle = '#2563eb'; x.lineWidth = 5; x.beginPath(); x.moveTo(fx - 42, 10); x.lineTo(fx - 9, 122); x.moveTo(fx + 42, 10); x.lineTo(fx + 9, 122); x.stroke(); // 목걸이 줄
+        x.fillStyle = '#ffffff'; x.fillRect(fx - 30, 120, 60, 74); x.strokeStyle = '#cbd5e1'; x.lineWidth = 2; x.strokeRect(fx - 30, 120, 60, 74);
+        x.fillStyle = '#2563eb'; x.fillRect(fx - 30, 120, 60, 20); x.fillStyle = '#ea580c'; x.fillRect(fx - 30, 140, 60, 4);
+        x.fillStyle = '#111827'; x.font = '800 15px Pretendard, sans-serif'; x.fillText('신민섭', fx, 168);
+      }
+    } else if (C.kit === 'hoodie') {
       x.fillStyle = '#e7e5e4'; x.fillRect(0, 0, W, H);
       x.fillStyle = '#d6d3d1'; x.fillRect(W / 2 - 110, 0, 220, 70); // 등 뒤 후드 그림자
       for (const fx of [0, W]) {
@@ -5209,7 +5227,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1222-1111';
+const BUILD = '1222-1206';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
