@@ -485,6 +485,8 @@ body.lobbyMode #lobbyPanel .listHead button{font-size:12px;padding:6px 9px}
 @media (prefers-reduced-motion:reduce){#goFlashFx.on b{animation:none}}
 .cupLabel{position:absolute;left:50%;top:100%;transform:translateX(-50%);margin-top:34px;white-space:nowrap;background:rgba(15,23,42,.8);color:#fde68a;font-weight:800;font-size:15px;padding:4px 12px;border-radius:999px}
 body.teamPod #hud, body.teamPod #center, body.teamPod .cupLabel { opacity: 0; transition: opacity .4s; }
+
+.kbHint{position:fixed;left:50%;top:6px;transform:translateX(-50%);z-index:30;background:rgba(15,23,42,.85);color:#e2e8f0;font-size:13px;font-weight:700;padding:6px 12px;border-radius:999px;pointer-events:none;white-space:nowrap;max-width:96vw;overflow:hidden;text-overflow:ellipsis}
 </style>
 </head>
 <body>
@@ -5138,6 +5140,7 @@ function loadScript(url, globalName) {
 const HAS_TOUCH = 'ontouchstart' in window;
 // 아이폰은 pointer 이벤트로 빠르게 연타하면 일부 터치를 '두 번 탭 확대'로 먹어버려서, 터치 기기에서는 touchstart를 직접 사용
 function onTap(el, fn) {
+  el._tap = fn; // 키보드 조작에서도 같은 동작을 부르기 위해
   if (HAS_TOUCH) el.addEventListener('touchstart', e => { e.preventDefault(); fn(e); }, { passive: false });
   else el.addEventListener('pointerdown', e => { e.preventDefault(); fn(e); });
   return el;
@@ -5206,7 +5209,7 @@ function lookSVG(lk) {
 }
 
 /* ---------- 버전 확인: 새 버전이 올라오면 알려줌 ---------- */
-const BUILD = '1221-0751';
+const BUILD = '1222-1102';
 const verBox = (() => { const d = document.createElement('div'); d.id = 'ver'; d.textContent = 'v' + BUILD; return d; })();
 document.addEventListener('DOMContentLoaded', () => document.body.append(verBox));
 if (document.body) document.body.append(verBox);
@@ -6191,6 +6194,7 @@ async function startHost() {
     if (!d || typeof d !== 'object') return;
     const cid = String(d.c || '').slice(0, 40);
     if (!cid || cid.startsWith('bot')) return;
+    if (window.__peLog) window.__peLog.push(d.t + (d.t === 'in' ? ':' + d.x + ',' + d.y : '')); // 점검용
     const now = performance.now();
     if (kicked.has(cid)) { sendTo({ id: cid, net: bi }, { t: 'kicked' }); return; }
     if (d.t === 'probe') { sendTo({ id: cid, net: bi }, { t: 'here' }); return; }
@@ -7346,7 +7350,98 @@ function startController(code) {
     fn && fn(s);
     last = s;
   }
+  /* ---------- 컴퓨터로 접속했을 때: 키보드 조작 ---------- */
+  const KB = { down: new Set(), held: null, mx: 0, my: 0 };
+  const kbVis = el => el && !el.disabled && el.isConnected && el.offsetParent !== null && !el.closest('.hidden');
+  const kbTap = el => { if (!kbVis(el) || !el._tap) return false; el._tap({ currentTarget: el, target: el, preventDefault() { } }); return true; };
+  const kbHold = (el, on) => {
+    if (on) { if (!KB.held && kbVis(el) && el._cs) { if (el._wind) el._wind(); el._cs('kb'); KB.held = el; } }
+    else if (KB.held) { const h0 = KB.held; KB.held = null; h0._ce && h0._ce(); }
+  };
+  const KEY = { ArrowLeft: 'L', KeyA: 'L', KeyF: 'L', ArrowRight: 'R', KeyD: 'R', KeyJ: 'R', ArrowUp: 'U', KeyW: 'U', ArrowDown: 'D', KeyS: 'D', Space: 'A', Enter: 'A', ShiftLeft: 'B', ShiftRight: 'B', KeyK: 'B', KeyC: 'B' };
+  const kbMove = force => { // 피구·경찰과 도둑: 방향키 = 조이스틱
+    if (curG !== 'dodge' && curG !== 'chase') return;
+    const d = KB.down; let x = (d.has('R') ? 1 : 0) - (d.has('L') ? 1 : 0), y = (d.has('D') ? 1 : 0) - (d.has('U') ? 1 : 0);
+    if (x && y) { x *= 0.7; y *= 0.7; }
+    if (!force && x === KB.mx && y === KB.my) return;
+    KB.mx = x; KB.my = y; send({ t: 'in', x, y });
+  };
+  setInterval(() => { if ((KB.mx || KB.my) && (curG === 'dodge' || curG === 'chase')) kbMove(true); }, 120);
+  const kbHints = {
+    relay: '⌨️ ← → 번갈아 눌러 달리기 · Space 응원',
+    sprint: '⌨️ ← → 번갈아 눌러 달리기 · Space 점프(허들)',
+    swim: '⌨️ Space 다이빙 · ← → 번갈아 팔 젓기 · ↑ 숨쉬기',
+    tug: '⌨️ Space(또는 ← →) 연타로 당기기',
+    jump: '⌨️ Space 점프',
+    chase: '⌨️ 방향키·WASD 이동 · Space 대시',
+    dodge: '⌨️ 방향키·WASD 이동 · Space 길게 눌러 던지기 · K 잡기',
+    baseball: '⌨️ 타자: Space 스윙 · 투수: 방향키 코스, 1~5 구종, Space 길게 눌러 던지기'
+  };
+  const kbFine = (() => { try { return matchMedia('(hover: hover) and (pointer: fine)').matches; } catch (e) { return false; } })();
+  let kbHintEl = null, kbUsed = kbFine;
+  function kbHint() {
+    if (!kbHintEl) { kbHintEl = h('div', { class: 'kbHint hidden' }); document.body.append(kbHintEl); }
+    const t = kbHints[curG];
+    kbHintEl.textContent = t || '';
+    kbHintEl.classList.toggle('hidden', !t || !kbUsed);
+  }
+  function kbAct(k, down, e) {
+    const g = curG;
+    if (g === 'dodge' || g === 'chase') {
+      if ('LRUD'.includes(k)) { down ? KB.down.add(k) : KB.down.delete(k); kbMove(false); return true; }
+      if (g === 'chase') { if (down && (k === 'A' || k === 'B') && !e.repeat) kbTap(CS && CS.dash); return true; }
+      if (k === 'A') { kbHold(D && D.throwB, down); return true; }
+      if (k === 'B') { if (down && !e.repeat) kbTap(D && D.catchB); return true; }
+      return false;
+    }
+    if (g === 'baseball' && B) {
+      if (kbVis(B.pitchBox)) {
+        if (k === 'A') { kbHold(B.throwBtn, down); return true; }
+        if (!down) return 'LRUD'.includes(k);
+        if ('LRUD'.includes(k)) {
+          B.aimX = Math.max(-2, Math.min(2, B.aimX + (k === 'R') - (k === 'L')));
+          B.aimY = Math.max(-2, Math.min(2, B.aimY + (k === 'U') - (k === 'D')));
+          drawAim(); return true;
+        }
+        const n = /^Digit([1-9])$/.exec(e.code) || /^Numpad([1-9])$/.exec(e.code);
+        if (n) { const b = B.kinds.children[+n[1] - 1]; if (b) b.click(); return true; }
+        return false;
+      }
+      if (k === 'A' && down && !e.repeat) { kbTap(B.swingBtn) || kbTap(B.cheer); return true; }
+      return k === 'A';
+    }
+    if (!down) { if (k === 'A' && KB.held) kbHold(null, false); return !!k; }
+    if (e.repeat) return !!k; // 누르고 있으면 연타가 되지 않게 (한 번 누를 때 한 번)
+    if (g === 'relay' || g === 'sprint') {
+      if (R && (k === 'L' || k === 'R')) { kbTap(R.feet && R.feet.children[k === 'L' ? 0 : 1]); return true; }
+      if (k === 'A' || k === 'U') { (R && kbTap(R.jump)) || (R && kbTap(R.cheer)); return true; }
+    } else if (g === 'swim' && SW) {
+      if (k === 'A') { kbTap(SW.dive) || kbTap(SW.br); return true; }
+      if (k === 'L') { kbTap(SW.l); return true; }
+      if (k === 'R') { kbTap(SW.r); return true; }
+      if (k === 'U') { kbTap(SW.br); return true; }
+    } else if (g === 'tug' && TG) {
+      if (k === 'A' || k === 'L' || k === 'R') { kbTap(TG.btn); return true; }
+    } else if (g === 'jump' && JP) {
+      if (k === 'A' || k === 'U') { kbTap(JP.btn); return true; }
+    }
+    if (k === 'A') { const c = [...view.querySelectorAll('.cheerBtn')].find(kbVis); if (c) { kbTap(c); return true; } }
+    return false;
+  }
+  const kbOn = (e, down) => {
+    if (e.target && e.target.closest && e.target.closest('input,textarea,select')) return;
+    if (!curG || curG === 'lobby') return;
+    const k = KEY[e.code] || (/^(Digit|Numpad)[1-9]$/.test(e.code) ? 'N' : null);
+    if (!k) return;
+    if (down && !kbUsed) { kbUsed = true; kbHint(); }
+    if (kbAct(k, down, e)) { e.preventDefault(); if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); }
+  };
+  document.addEventListener('keydown', e => kbOn(e, true));
+  document.addEventListener('keyup', e => kbOn(e, false));
+  window.addEventListener('blur', () => { KB.down.clear(); kbHold(null, false); kbMove(false); });
+
   function build(g) {
+    kbHint && setTimeout(kbHint, 0); KB.down.clear(); KB.held = null; KB.mx = KB.my = 0;
     root.innerHTML = '';
     view.innerHTML = '';
     view.className = 'view ' + g;
@@ -7841,6 +7936,7 @@ function startController(code) {
       B.pitchBox.classList.add('hidden');
     }, '던지기!');
     const sendWind = () => { if (!B.windSent && !B.thrown) { B.windSent = true; send({ t: 'wind' }); } };
+    B.throwBtn._wind = sendWind;
     B.throwBtn.addEventListener('touchstart', sendWind, { passive: true }); B.throwBtn.addEventListener('pointerdown', sendWind);
     B.pitchBox = h('div', { class: 'bbPitchBox hidden' }, h('small', { text: '코스 (노란 칸 = 스트라이크) · 구종' }), h('div', { class: 'pitchRow' }, B.grid, B.kinds), B.throwBtn);
     B.cheer = onTap(h('button', { class: 'cheerBtn', text: '📣 응원하기!' }), () => { send({ t: 'cheer' }); buzz(20); popAnim(B.cheer); });
@@ -7887,6 +7983,7 @@ function startController(code) {
       popAnim(btn); onRelease(p);
       setTimeout(() => { if (!t0) { fill.style.height = '0%'; labelEl.textContent = idleText; } }, 900);
     };
+    btn._cs = start; btn._ce = end; // 키보드: 누르는 동안 힘 모으기
     if (HAS_TOUCH) {
       btn.addEventListener('touchstart', e => { e.preventDefault(); start(e.changedTouches[0].identifier); }, { passive: false });
       const te = e => { e.preventDefault(); for (const t of e.changedTouches) if (t.identifier === pid) end(); };
@@ -8163,6 +8260,7 @@ function startController(code) {
       throwB.addEventListener('pointerup', e => { if (e.pointerId === chId) chargeEnd(); });
       throwB.addEventListener('pointercancel', e => { if (e.pointerId === chId) chargeEnd(); });
     }
+    throwB._cs = chargeStart; throwB._ce = chargeEnd;
     let cd = 0;
     onTap(catchB, () => {
       const now = performance.now();
